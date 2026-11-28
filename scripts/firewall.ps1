@@ -1,6 +1,7 @@
 # Opens the server port to the home LAN: inbound TCP, Private profile, local subnet only.
 # -Test opens the test server's port instead, under a rule of its own, so either can be opened or
 # removed without touching the other. Run from an elevated PowerShell. -Remove deletes the rule again.
+#Requires -Version 7.6
 #Requires -RunAsAdministrator
 param(
     [int]$Port,

@@ -5,10 +5,9 @@ description: Write or change a PowerShell script in this repo (scripts/*.ps1), w
 
 # Write PowerShell
 
-The scripts run in **Windows PowerShell 5.1** (`powershell -ExecutionPolicy Bypass -File …`, as
-README shows), not `pwsh` 7. So no `&&`, `||`, `?:` or `??`, `Join-Path` takes two parts, and a
-file a script writes names its encoding (`-Encoding utf8`): 5.1's defaults are UTF-16 for
-`Out-File` and the ANSI code page for `Set-Content`.
+The scripts require **PowerShell 7.6** (`pwsh`), and each says so with `#Requires -Version 7.6`;
+a new one does too. Windows PowerShell 5.1 (`powershell`) is still on the machine and still the
+default in some shells: run every script as `pwsh -ExecutionPolicy Bypass -File …`.
 
 ## Traps that fail silently
 
@@ -24,7 +23,7 @@ file a script writes names its encoding (`-Encoding utf8`): 5.1's defaults are U
 5. **`[AllowEmptyCollection()]` beside `Mandatory`** when an empty set is a legitimate input;
    `Mandatory` alone rejects `@()`, and an empty string in `[string[]]` needs
    `[AllowEmptyString()]`.
-6. **`& powershell -File` returns strings.** Call a script in-process (`& $path`) when its contract
+6. **`& pwsh -File` returns strings.** Call a script in-process (`& $path`) when its contract
    is an object, and never dot-source one: it shares your scope and its `exit` ends your session.
 7. **Resolve the checkout from `$PSScriptRoot`**, the defining file's directory, and run your own
    worktree's copy: `test-server.ps1` builds the checkout it sits in.
@@ -42,6 +41,6 @@ $t = $null; $e = $null
 $e
 ```
 
-Run a script with `powershell -File`; `cmd.exe /c "…"` swallows its output, so a failing script
+Run a script with `pwsh -File`; `cmd.exe /c "…"` swallows its output, so a failing script
 looks like a silent no-op. Scripts under `#Requires -RunAsAdministrator` need the owner's elevated
 shell.
