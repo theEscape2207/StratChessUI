@@ -10,4 +10,5 @@ The skills speak in five readiness roles; this repo uses the same names as label
 | `ready-for-human` | Needs the owner: direction, cost or a call only they can make        |
 | `wontfix`         | Will not be actioned                                                 |
 
-Only `wontfix` exists so far; create the others with `gh label create` on first use.
+All five exist. Category labels (`bug`, `enhancement`, `documentation`, …) and `design-update`
+are in the live catalog, `gh label list`.
