@@ -61,7 +61,8 @@ change could fail; a docs-only change needs lint at most.
   unverified assumptions and how each gets verified, validation. No placeholders. A decision
   surfacing mid-implementation means stop and write it.
 - **Finishing a branch, opening a PR or cleaning up after a merge:** skill `open-pull-request`.
-  Reviewing another agent's issue, design or PR: skill `cross-agent-review`.
+  Reviewing another agent's issue, design or PR: skill `cross-agent-review`. Triaging an issue:
+  skill `triage-issue`.
 - **The owner tests a worktree by hand** on the test server, `scripts\test-server.ps1` on port 8081
   (README → Test a worktree from a phone), never `npm start`, which clashes with the live server.
 - Commit messages stay short; stage named files, never `git add -A`.
