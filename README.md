@@ -23,7 +23,7 @@ erasable TypeScript only (no `enum`, no parameter properties) and import with `.
 
 ## Develop
 
-Requires Node 24 (`.nvmrc`).
+Requires Node 24 (`.nvmrc`); the scripts in `scripts/` require PowerShell 7.6 (`pwsh`).
 
 ```sh
 npm install
@@ -51,13 +51,13 @@ Once, from an elevated PowerShell, open its port under a rule of its own (`-Test
 that rule and leaves the main one):
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\firewall.ps1 -Test
+pwsh -ExecutionPolicy Bypass -File scripts\firewall.ps1 -Test
 ```
 
 Then, in the worktree, after `npm ci`:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\test-server.ps1
+pwsh -ExecutionPolicy Bypass -File scripts\test-server.ps1
 ```
 
 It builds, starts the server in the console and prints the pairing code; Ctrl+C stops it. The
@@ -118,7 +118,7 @@ which names the release it was checked against.
 
 1. Configure an engine profile (above) and check it with `probe-engine`.
 2. Once, from an elevated PowerShell, open the port to the home network:
-   `powershell -ExecutionPolicy Bypass -File scripts\firewall.ps1` (`-Port` if `PORT` is not
+   `pwsh -ExecutionPolicy Bypass -File scripts\firewall.ps1` (`-Port` if `PORT` is not
    8080; `-Remove` undoes it). The rule covers Private networks and the local subnet only.
 3. `npm run build && npm start`. The console lists this machine's addresses and the pairing code.
 4. On a phone on the same Wi-Fi, open the address of the Wi-Fi or Ethernet adapter (not a
@@ -138,7 +138,7 @@ To have the server start at boot with nobody logged on, run from an elevated Pow
 main checkout, after `npm run build`:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\startup-task.ps1 -ExtraHosts pc.fritz.box
+pwsh -ExecutionPolicy Bypass -File scripts\startup-task.ps1 -ExtraHosts pc.fritz.box
 ```
 
 `-Port` and `-ExtraHosts` take the place of `PORT` and `EXTRA_HOSTS`; run the script again to
@@ -178,7 +178,7 @@ In the Cloudflare dashboard:
 On the host, add the hostname to the startup task's allowlist (see Start with Windows):
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\startup-task.ps1 -ExtraHosts pc.fritz.box,chess.example.com
+pwsh -ExecutionPolicy Bypass -File scripts\startup-task.ps1 -ExtraHosts pc.fritz.box,chess.example.com
 ```
 
 A player opens `https://chess.example.com`, enters their email and the PIN mailed to it, then

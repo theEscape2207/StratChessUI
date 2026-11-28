@@ -2,6 +2,7 @@
 # directory of its own, so the two share no pairings, settings or log. The directory is the same
 # from every worktree, so a phone paired with the test address stays paired. Open the port once
 # with firewall.ps1 -Test. Ctrl+C stops the server.
+#Requires -Version 7.6
 param(
     [int]$Port = 8081
 )

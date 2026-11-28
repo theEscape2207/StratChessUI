@@ -2,6 +2,7 @@
 # from this checkout. With no console, the server writes to server.log in the host directory,
 # replaced at each start. Run from an elevated PowerShell after `npm run build`; run it again to
 # change a setting. -Remove deletes the task again.
+#Requires -Version 7.6
 #Requires -RunAsAdministrator
 param(
     [int]$Port = 8080,
@@ -35,8 +36,7 @@ $hostDir = if ($env:STRATCHESS_UI_HOME) { $env:STRATCHESS_UI_HOME } else { Join-
 New-Item -ItemType Directory -Force $hostDir | Out-Null
 $envFile = Join-Path $hostDir 'server.env'
 $logFile = Join-Path $hostDir 'server.log'
-# A task cannot set environment variables; node reads them from this file. WriteAllLines writes no
-# BOM, which Windows PowerShell's Set-Content -Encoding utf8 would.
+# A task cannot set environment variables; node reads them from this file, which must have no BOM.
 [IO.File]::WriteAllLines($envFile, [string[]]@(
     "STRATCHESS_UI_HOME=$hostDir",
     "LOG_FILE=$logFile",
