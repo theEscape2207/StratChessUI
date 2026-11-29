@@ -55,6 +55,25 @@ test('only exact scores move the bar, and a new game resets it', async ({ page }
   await expect(number(page)).toHaveCount(0);
 });
 
+test("a level game's score moves the bar and its number", async ({ page }) => {
+  const server = await scriptedServer(page);
+  const after = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+  server.game({ phase: 'human', fen: after, moves: ['e2e4'], lastMove: 'e2e4', eval: { cp: 150 } });
+  await expect(bar(page)).toHaveAccessibleName('Evaluation +1.5 for white');
+  if (page.viewportSize()!.width >= DESKTOP) await expect(number(page)).toHaveText('1.5');
+
+  server.game({
+    phase: 'human',
+    fen: after,
+    moves: ['e2e4'],
+    lastMove: 'e2e4',
+    eval: { mate: -3 },
+  });
+  await expect(bar(page)).toHaveAccessibleName('Black mates in 3');
+  await expect(bar(page)).toHaveAttribute('aria-valuenow', '0');
+  if (page.viewportSize()!.width >= DESKTOP) await expect(number(page)).toHaveText('M3');
+});
+
 for (const side of ['white', 'black'] as const) {
   test(`the bar lines up with the board, white's edge on the human's side, playing ${side}`, async ({
     page,

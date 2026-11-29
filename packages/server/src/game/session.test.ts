@@ -1001,6 +1001,47 @@ describe('GameSession', () => {
       expect(session.search).toBeUndefined();
     });
 
+    describe('eval', () => {
+      // The engine, white, to move: its knight takes a loose queen.
+      const LOOSE_BLACK_QUEEN = '4k3/pp6/8/8/3q4/5N2/PP6/4K3 w - - 0 1';
+
+      it("is the played move's score from white's side, the engine playing black", async () => {
+        const { session, next, settled } = open(TIMEOUTS, undefined, steady);
+        void session.newGame(level('play', 'white', LOOSE_QUEEN));
+        // The scored fake counts a knight as 300.
+        expect(await settled()).toMatchObject({ lastMove: 'f6d5', eval: { cp: -300 } });
+        session.move('e1e2');
+        // It holds through the human's turn until the engine's next move.
+        expect(await next()).toMatchObject({ game: { phase: 'thinking', eval: { cp: -300 } } });
+        expect((await settled()).eval).toEqual({ cp: -300 });
+      });
+
+      it("is the played move's score from white's side, the engine playing white", async () => {
+        const { session, settled } = open(TIMEOUTS, undefined, steady);
+        void session.newGame(level('play', 'black', LOOSE_BLACK_QUEEN));
+        expect(await settled()).toMatchObject({ lastMove: 'f3d4', eval: { cp: 300 } });
+      });
+
+      it('is cleared by a takeback', async () => {
+        const { session, settled } = open(TIMEOUTS, undefined, steady);
+        void session.newGame(level('play', 'white', LOOSE_QUEEN));
+        await settled();
+        session.move('e1e2');
+        expect((await settled()).eval).toBeDefined();
+        session.takeBack();
+        const back = await settled();
+        expect(back.moves).toEqual(['f6d5']);
+        expect(back.eval).toBeUndefined();
+      });
+
+      it('is never set in a limit game', async () => {
+        const { session, settled } = open();
+        void session.newGame(game('judged', 'black'));
+        expect((await settled()).moves).toHaveLength(1);
+        expect(session.state!.eval).toBeUndefined();
+      });
+    });
+
     it('mates in one from the rules, never sending the mated position', async () => {
       const { session, settled } = open(TIMEOUTS, undefined, steady);
       void session.newGame(level('play', 'white', MATE_IN_ONE));

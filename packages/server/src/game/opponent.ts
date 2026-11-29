@@ -46,8 +46,11 @@ export function levelOf(level: number): Level {
   return LEVELS[level - 1]!;
 }
 
-/** A legal move and its score from the mover's side, as the ranking orders them, best first. */
-export type RankedMove = { uci: string; scoreCp: number };
+/**
+ * A legal move and its score from the mover's side, as the ranking orders them, best first. `score`
+ * keeps a mate as a mate; a move that mates has none, as the game is then over.
+ */
+export type RankedMove = { uci: string; scoreCp: number; score?: Score };
 
 const MATE_CP = 30_000;
 const MATED_SOON_CP = -29_000;
@@ -59,6 +62,11 @@ const LOSS_CAP_CP = 3000;
 export function scoreCp(score: Score): number {
   if ('cp' in score) return score.cp;
   return score.mate > 0 ? MATE_CP - score.mate : -MATE_CP - score.mate;
+}
+
+/** The same score from the other side. */
+export function negated(score: Score): Score {
+  return 'cp' in score ? { cp: -score.cp } : { mate: -score.mate };
 }
 
 /**
@@ -85,8 +93,13 @@ export async function rankMoves(
   for (const child of legalMoves(fen)) {
     if (isGone()) return undefined;
     const decided = outcome([...positions, child.fen]);
-    const scored = decided ? decidedCp(decided.result, mover) : -scoreCp(await search(child.uci));
-    ranked.push({ uci: child.uci, scoreCp: scored });
+    if (decided) {
+      const draw = decided.result === 'draw' && { score: { cp: 0 } };
+      ranked.push({ uci: child.uci, scoreCp: decidedCp(decided.result, mover), ...draw });
+      continue;
+    }
+    const score = await search(child.uci);
+    ranked.push({ uci: child.uci, scoreCp: -scoreCp(score), score: negated(score) });
   }
   return ranked.sort((a, b) => b.scoreCp - a.scoreCp);
 }

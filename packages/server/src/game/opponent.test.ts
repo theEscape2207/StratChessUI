@@ -118,9 +118,9 @@ describe('rankMoves', () => {
     const { search } = scripted({ e2e4: { cp: -40 }, g1f3: { cp: 25 }, f2f3: { mate: 1 } });
     const ranked = (await rankMoves([START_FEN], search, () => false))!;
     expect(ranked).toHaveLength(20);
-    expect(ranked[0]).toEqual({ uci: 'e2e4', scoreCp: 40 });
-    expect(ranked.at(-2)).toEqual({ uci: 'g1f3', scoreCp: -25 });
-    expect(ranked.at(-1)).toEqual({ uci: 'f2f3', scoreCp: -29_999 });
+    expect(ranked[0]).toEqual({ uci: 'e2e4', scoreCp: 40, score: { cp: 40 } });
+    expect(ranked.at(-2)).toEqual({ uci: 'g1f3', scoreCp: -25, score: { cp: -25 } });
+    expect(ranked.at(-1)).toEqual({ uci: 'f2f3', scoreCp: -29_999, score: { mate: -1 } });
   });
 
   it('scores a mate or a stalemate from the rules, never searching it', async () => {
@@ -129,7 +129,11 @@ describe('rankMoves', () => {
     const { asked, search } = scripted({}, { cp: -500 });
     const ranked = (await rankMoves([fen], search, () => false))!;
     expect(ranked[0]).toEqual({ uci: 'g1g7', scoreCp: 30_000 });
-    expect(ranked.find((m) => m.uci === 'g1g6')).toEqual({ uci: 'g1g6', scoreCp: 0 });
+    expect(ranked.find((m) => m.uci === 'g1g6')).toEqual({
+      uci: 'g1g6',
+      scoreCp: 0,
+      score: { cp: 0 },
+    });
     expect(asked).not.toContain('g1g7');
     expect(asked).not.toContain('g1g6');
     expect(asked).toHaveLength(ranked.length - 2);
@@ -142,7 +146,7 @@ describe('rankMoves', () => {
     }
     const { asked, search } = scripted({}, { cp: -50 });
     const ranked = (await rankMoves(positions, search, () => false))!;
-    expect(ranked.at(-1)).toEqual({ uci: 'f6g8', scoreCp: 0 });
+    expect(ranked.at(-1)).toEqual({ uci: 'f6g8', scoreCp: 0, score: { cp: 0 } });
     expect(asked).not.toContain('f6g8');
   });
 
