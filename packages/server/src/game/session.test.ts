@@ -47,7 +47,7 @@ PROFILES.push(
 // The verdict profiles. Scored, so the start position is even and its best move the first legal
 // one; each of these moves then loses so many centipawns. The held ones hold one of the two analysis
 // searches, which differ in depth, of any position after 1.e4.
-const LOSSES = { a2a3: 10, b2b3: 30, c2c3: 60, d2d3: 120, h2h4: 200 };
+const LOSSES = { a2a3: 5, b2b3: 25, c2c3: 40, d2d3: 70, h2h4: 200 };
 const LOSS_ARG = `--loss=${Object.entries(LOSSES)
   .map(([uci, cp]) => `${uci}:${cp}`)
   .join(',')}`;
