@@ -72,9 +72,9 @@ token. The code changes after each pairing and after five wrong attempts. Pairin
 It applies the next time that browser connects.
 
 Each paired browser has its own game, held until that browser starts another or the server stops,
-so a locked phone or a lost connection does not lose it. After 60 seconds with no connection the
-engine stops, and it restarts for the next move. At most 4 engines run at once; past that a new game,
-or a move needing a restart, is refused with a reason.
+so a locked phone or a lost connection does not lose it. 60 seconds after the connection drops the
+engine stops, once any search it is running finishes, and it restarts for the next move. At most 4
+engines run at once; past that a new game, or a move needing a restart, is refused with a reason.
 
 ## Play from a phone
 
