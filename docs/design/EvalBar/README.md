@@ -6,7 +6,8 @@ A vertical bar left of the board showing the engine's evaluation from white's si
 horizontal strip above the board with no number.
 
 **The consumer supplies** the score in centipawns or mate-in-N from the engine's `info score`, and
-the board orientation (the bar flips with it).
+the board orientation (the bar flips with it). In a game at a level, the score is that of the move
+the opponent played, from its move ranking.
 
 **Mapping** `eval-white` grows from white's edge; 0.00 is half. Clamp at ±8 pawns to 5%/95%; mate
 fills 100%. The number (`eval` style, no sign, `M4` for mate) sits at the leading side's end, in

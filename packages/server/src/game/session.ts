@@ -29,6 +29,7 @@ import {
   chooseMove,
   decidedCp,
   levelOf,
+  negated,
   rankMoves,
   resigns,
   scoreCp,
@@ -271,6 +272,7 @@ export class GameSession {
       ...(game.state.verdicts && { verdicts: game.state.verdicts.slice(0, -plies) }),
       ...(game.state.feedback && { feedback: game.state.feedback.slice(0, -plies) }),
       hint: game.hints[moves.length],
+      eval: undefined,
     };
     void game.engine?.stop();
     this.publish(game);
@@ -645,6 +647,7 @@ export class GameSession {
   /**
    * Ranks every legal move with a search each, then plays the level's choice. No search lines are
    * reported: each child's score is from the other side, so the eval bar would flip between them.
+   * The bar gets the played move's score instead, as `eval` in the game state.
    */
   private async levelMove(game: Game, level: Level): Promise<void> {
     const engine = game.engine!;
@@ -678,7 +681,11 @@ export class GameSession {
       return this.finish(game, { result: game.state.humanColor, termination: 'resignation' });
     }
     const uci = chooseMove(ranked, level, this.options.rng ?? Math.random);
-    if (!turnIsGone()) this.playEngineMove(game, uci);
+    if (turnIsGone()) return;
+    const { score } = ranked.find((m) => m.uci === uci)!;
+    const white = turn(game.state.fen) === 'white';
+    game.state = { ...game.state, eval: score && (white ? score : negated(score)) };
+    this.playEngineMove(game, uci);
   }
 
   /** False if the engine failed, which ends the game. */

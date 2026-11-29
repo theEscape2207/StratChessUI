@@ -113,6 +113,11 @@ export type GameState = {
   hintsLeft: number;
   /** The hint shown for the turn the game is at, which a takeback to the turn brings back. */
   hint?: Hint;
+  /**
+   * A level game's evaluation from white's perspective: the ranking's score of the opponent's last
+   * move. A takeback clears it.
+   */
+  eval?: Score;
 } & Strength;
 
 /** Whether a hint request shows anything: a turn's second stage is free, its first is not. */

@@ -302,7 +302,7 @@ function Game({ token, onUnpaired }: { token: string; onUnpaired: () => void }) 
   return (
     <main className="game">
       <EvalBar
-        score={over && game ? reviewEval(game, step - 1) : evalScore}
+        score={over && game ? reviewEval(game, step - 1) : (game?.eval ?? evalScore)}
         orientation={humanColor}
       />
       <div className="play">
