@@ -493,7 +493,7 @@ describe('server', () => {
   });
 
   it('sends a reconnecting browser its verdicts, and judges on once the engine restarts', async () => {
-    const judged = fakeProfile('scored', {}, ['--loss=e2e4:200,d2d4:120']);
+    const judged = fakeProfile('scored', {}, ['--loss=e2e4:200,d2d4:70']);
     await build({ graceMs: 20, profiles: [judged] });
     const start = vi.spyOn(UciEngine, 'start');
     const token = await pairedToken();

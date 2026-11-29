@@ -9,9 +9,10 @@ const cpAt = (chance: number) => Math.log(chance / (100 - chance)) / ANALYSIS.st
 const dropping = (points: number) => verdictOf(cpAt(60), cpAt(60 - points));
 
 describe('winChance', () => {
-  it("follows Lichess's curve, even at 50 and the same for both sides", () => {
+  it("follows Lichess's curve on StratChess's centipawns, even at 50 and the same for both sides", () => {
     expect(winChance(0)).toBe(50);
-    expect(winChance(100)).toBeCloseTo(59.1, 1);
+    // Lichess's 100 cp, from Stockfish 19 at depth 18.
+    expect(winChance(100 * 0.519)).toBeCloseTo(59.1, 1);
     expect(winChance(-100)).toBeCloseTo(100 - winChance(100), 10);
   });
 
@@ -39,7 +40,7 @@ describe('bestVerdict', () => {
   });
 
   it('calls the only mate great against a small edge, not against a winning one or a slower mate', () => {
-    expect(bestVerdict(scoreCp({ mate: 3 }), 300)).toBe('great');
+    expect(bestVerdict(scoreCp({ mate: 3 }), cpAt(75))).toBe('great');
     expect(bestVerdict(scoreCp({ mate: 3 }), 900)).toBe('best');
     expect(bestVerdict(scoreCp({ mate: 2 }), scoreCp({ mate: 5 }))).toBe('best');
     expect(bestVerdict(-300, scoreCp({ mate: -4 }))).toBe('great');
@@ -71,7 +72,7 @@ describe('verdictOf', () => {
 
   it('faults a mate let go, but not a slower mate', () => {
     expect(verdictOf(scoreCp({ mate: 2 }), scoreCp({ mate: 5 }))).toBe('excellent');
-    expect(verdictOf(scoreCp({ mate: 2 }), 300)).toBe('blunder');
+    expect(verdictOf(scoreCp({ mate: 2 }), cpAt(75))).toBe('blunder');
     expect(verdictOf(0, scoreCp({ mate: -3 }))).toBe('blunder');
     expect(verdictOf(scoreCp({ mate: -3 }), scoreCp({ mate: -1 }))).toBe('excellent');
   });
@@ -80,6 +81,6 @@ describe('verdictOf', () => {
     expect(verdictOf(scoreCp({ mate: 1 }), decidedCp('white', 'white'))).toBe('excellent');
     expect(verdictOf(900, decidedCp('draw', 'white'))).toBe('blunder');
     expect(verdictOf(-900, decidedCp('draw', 'black'))).toBe('excellent');
-    expect(verdictOf(30, decidedCp('draw', 'black'))).toBeUndefined();
+    expect(verdictOf(cpAt(53), decidedCp('draw', 'black'))).toBeUndefined();
   });
 });

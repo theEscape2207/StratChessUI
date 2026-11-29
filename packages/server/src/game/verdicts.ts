@@ -5,8 +5,10 @@
 import { START_FEN, type Verdict } from '@stratchess-ui/shared';
 
 /**
- * The analysis searches, the curve and the thresholds. The steepness is Lichess's, fitted to
- * Stockfish's centipawns, and the thresholds start from Lichess's too: both are tuned on the
+ * The analysis searches, the curve and the thresholds. The curve is Lichess's, fitted to Stockfish's
+ * centipawns, with its steepness divided by 0.519: StratChess 0.10.0 at depth 10 scores about that
+ * fraction of Stockfish 19 at depth 18 (#114's spike). The thresholds are Lichess's: the noise between
+ * the two searches crosses one on under 5% of the engine's own best moves. Both are tuned on the
  * owner's games.
  */
 export const ANALYSIS: {
@@ -25,7 +27,7 @@ export const ANALYSIS: {
   depth: 10,
   /** A search this stops gives no verdict: its score is from another depth. */
   capMs: 2000,
-  steepness: 0.00368208,
+  steepness: 0.00709,
   /** A move other than the best that drops less than this, in percentage points, is excellent. */
   excellentBelow: 2,
   /**
