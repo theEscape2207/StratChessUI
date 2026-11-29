@@ -28,7 +28,7 @@ Requires Node 24 (`.nvmrc`); the scripts in `scripts/` require PowerShell 7.6 (`
 ```sh
 npm install
 npm run build && npm start   # http://<this-machine>:8080, reachable from the LAN
-npm run dev                  # Vite on localhost:5173 with hot reload; needs `npm start` running
+npm run dev                  # Vite on localhost:5173 with hot reload; proxies to `npm start` on 8080, whatever PORT says
 npm run lint                 # ESLint + Prettier check (`npm run format` fixes formatting)
 npm run typecheck
 npm test                     # Vitest

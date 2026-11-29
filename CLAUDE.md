@@ -43,6 +43,8 @@ change could fail; a docs-only change needs lint at most.
 - **Playwright: "your move" does not mean the engine replied.** Right after the human moves, their
   chip still reads it, and under a depth limit the fake replies too fast to see "thinking". Wait
   through `playAndAwaitReply` (`e2e/helpers.ts`), which watches the FEN.
+- **Playwright reuses a server already on ports 8090–8094** outside CI, without building: one left
+  by another worktree's run, or a crashed one, gets tested instead. Free those ports first.
 - **Chessground caches the board's bounds** until it sees a scroll event; after anything that
   scrolls the page, wait for that event before clicking squares (`board.spec.ts`).
 
