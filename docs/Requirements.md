@@ -61,7 +61,7 @@ which each browser remembers open or closed (#76). No separate view, no configur
 | Frontend            | React + Vite + TypeScript                                                                                               | Widest choice of UI components; Chessground removes React's board advantage, so Svelte is an equal alternative                                                                   |
 | Transport security  | Plain HTTP/WS on the home LAN; HTTPS to Cloudflare for remote play                                                      | Self-signed certificates on phones (iOS especially) cost more than the threat they address. Remote traffic is encrypted to the edge and through the tunnel to localhost          |
 | Pairing persistence | Browser keeps its token until revoked on the host                                                                       | One code per device, not per game                                                                                                                                                |
-| Disconnect          | Hold the game; after 60 s, end the engine process and restart it when next needed                                       | Phones drop sockets when locked and networks drop; a game is cheap to hold, while an engine holds a slot, its Hash and a lock on its executable                                  |
+| Disconnect          | Hold the game; 60 s after the socket closes, end the engine once its search ends; restart it when next needed           | Phones drop sockets when locked and networks drop; a game is cheap to hold, while an engine holds a slot, its Hash and a lock on its executable                                  |
 | UCI transcript      | Read-only                                                                                                               | Typed commands could desync the controller, which owns `position`/`go`/`stop`, and each would need the CR/LF guard and an allowlist                                              |
 | Remote access       | Cloudflare Tunnel to localhost, behind an Access email allow-list                                                       | No inbound port and nothing installed on a phone. Costs the domain's renewal; the Zero Trust Free plan needs a payment card on file. Tailscale is the fallback (#99, 2026-11-14) |
 | Beginner opponent   | The server scores every legal move with `go depth 1`, then chooses one by level                                         | Stock limits punish every blunder, even at `depth 1`. Plain UCI needs no engine change, and a level is a data change. Calibrated for StratChess only (#94, 2026-11-04)           |
@@ -98,7 +98,10 @@ which each browser remembers open or closed (#76). No separate view, no configur
 
 Checked against release `v0.10.0`: its release notes and the running binary. Update
 this when adopting a release labelled `uci-facing`. Adopting any release also rechecks the beginner
-opponent's levels, by #94's steps: score values are not part of the engine's UCI contract.
+opponent's levels, by #94's steps: score values are not part of the engine's UCI contract. Vitest
+and Playwright run against the fake engine (`packages/server/src/uci/fake-engine.ts`), so they
+prove the UI keeps this contract, not that a release does: that check is `npm run probe-engine`
+and this section, by hand.
 
 - **A bad FEN does not fail loudly.** The engine resets to the start position and reports only
   `info string position: rejected FEN ...`. Validate FEN before sending it, and treat that line as
@@ -141,8 +144,8 @@ Fixed in the engine rather than worked around in the UI:
 
 | Issue                                 | Change                                                                                                | Needed by                          |
 | ------------------------------------- | ----------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| theEscape2207/StratChess#911          | Report `nps` and `seldepth`                                                                           | M2                                 |
-| theEscape2207/StratChess#912          | Full PV on the final info line                                                                        | M2                                 |
+| theEscape2207/StratChess#911 (closed) | Report `nps` and `seldepth`                                                                           | M2                                 |
+| theEscape2207/StratChess#912 (closed) | Full PV on the final info line                                                                        | M2                                 |
 | theEscape2207/StratChess#94 (closed)  | MultiPV, in `v0.10.0`                                                                                 | The `great` verdict (#120)         |
 | theEscape2207/StratChess#913 (closed) | Beginner strength. Closed without an engine change: the beginner opponent runs on the UI server (#94) | M3                                 |
 | theEscape2207/StratChess#914          | `currmove`/`currmovenumber` (optional)                                                                | No milestone; M2 closed without it |
@@ -197,8 +200,6 @@ in build tooling (Vite, ESLint, TypeScript) rather than in the chess or server c
 - **Delivery:** documented developer launcher first; installer is a separate requirement. The owner
   starts the server through M3.
 - **Accessibility and keyboard** requirements, after M3.
-- **CI:** integration tests need a StratChess binary; pin a released build or use a fake engine
-  replaying recorded transcripts (recommended for unit tests anyway).
 
 ## Research appendix
 
