@@ -202,7 +202,9 @@ function Game({ token, onUnpaired }: { token: string; onUnpaired: () => void }) 
   const [searchLine, setSearchLine] = useStoredFlag(SEARCH_LINE_KEY);
   const [analyseOn, setAnalyseOn] = useStoredFlag(REVIEW_ANALYSIS_KEY);
   // The live search's latest line in review, whichever position it is about.
-  const [analysis, setAnalysis] = useState<AnalysisUpdate>();
+  const [liveSearch, setLiveSearch] = useState<AnalysisUpdate>();
+  // One hello per connection, which a reconnect's request for the live search must follow.
+  const [hellos, setHellos] = useState(0);
   const newGameButton = useRef<HTMLButtonElement>(null);
   const clearGame = () => {
     setGame(undefined);
@@ -214,7 +216,7 @@ function Game({ token, onUnpaired }: { token: string; onUnpaired: () => void }) 
     setHintSent(false);
     setResignAsked(false);
     setReview(undefined);
-    setAnalysis(undefined);
+    setLiveSearch(undefined);
   };
   const { link, stalled, send, retry } = useGameSocket(
     token,
@@ -222,6 +224,7 @@ function Game({ token, onUnpaired }: { token: string; onUnpaired: () => void }) 
       if (msg.type === 'hello') {
         setEngines(msg.engines);
         setAnalysisHost(msg.analysis === true);
+        setHellos((n) => n + 1);
         if (game && !msg.hasGame) {
           clearGame();
           setTranscript([]);
@@ -237,7 +240,7 @@ function Game({ token, onUnpaired }: { token: string; onUnpaired: () => void }) 
         // The server has answered, so an earlier refusal no longer stands.
         setNotice('');
         const { ply, fen, info, done } = msg;
-        return setAnalysis({ ply, fen, info, ...(done && { done }) });
+        return setLiveSearch({ ply, fen, info, ...(done && { done }) });
       }
       if (msg.type === 'transcript') {
         const { lines, reset } = msg;
@@ -313,8 +316,9 @@ function Game({ token, onUnpaired }: { token: string; onUnpaired: () => void }) 
     () => (game && over ? { scores: moveScores(game), tally: verdictTally(game) } : undefined),
     [game, over],
   );
-  const analysing = over && analyseOn && analysisHost;
-  const live = analysing ? liveLine(analysis, step, fen) : undefined;
+  // Not behind the game-over dialog, whose New game would wait for the engine to quit.
+  const analysing = over && analyseOn && analysisHost && !gameOverOpen;
+  const live = analysing ? liveLine(liveSearch, step, fen) : undefined;
   // The live arrow is the best move from the position shown, the stored one the best instead of
   // the move that led to it.
   const bestMove = live
@@ -327,11 +331,10 @@ function Game({ token, onUnpaired }: { token: string; onUnpaired: () => void }) 
   const requestAnalysis = useEffectEvent((ply: number) => {
     if (link === 'connected') send({ type: 'analyse', ply });
   });
-  // Each game message is a new object, and a connection's first follows the server's hello, so a
-  // reconnect asks again once the server has said it still has the game.
+  // Again on each hello, once the server has said whether it still has the game.
   useEffect(() => {
     if (analysing) requestAnalysis(step);
-  }, [analysing, step, game]);
+  }, [analysing, step, hellos]);
   const toggleAnalysis = (on: boolean) => {
     setAnalyseOn(on);
     if (!on && link === 'connected') send({ type: 'analyse-stop' });

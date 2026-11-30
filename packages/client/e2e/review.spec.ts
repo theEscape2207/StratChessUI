@@ -15,6 +15,8 @@ import {
 } from './helpers.ts';
 
 const AFTER_H3 = '6k1/5ppp/8/8/8/7P/r4PP1/1R4K1 b - - 0 1';
+const AFTER_E4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+const AFTER_E4_E5 = 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2';
 
 const step = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const moveButton = (page: Page, san: string) =>
@@ -129,8 +131,10 @@ test('Analyse searches the position shown, and the browser keeps it on', async (
   await expect(stats).toHaveText(/^depth 1/);
   await expect(board(page)).toHaveAttribute('data-best-move', 'a2a1');
 
-  // Before the human's first move there is no stored score, but the live search has one.
+  // Before the human's first move there is no stored score, but the live search has one: white
+  // mates in one.
   await step(page, 'First move').click();
+  await expect(stats).toContainText('#1');
   await expect(evalBar(page)).not.toHaveAttribute('aria-label', 'Evaluation not yet known');
   await expect(board(page)).toHaveAttribute('data-best-move', 'b1a1');
   // The engine's move has no stored best move either.
@@ -147,6 +151,40 @@ test('Analyse searches the position shown, and the browser keeps it on', async (
   await page.reload();
   await expect(analyse).toHaveAttribute('aria-pressed', 'true');
   await expect(stats).toHaveText(/^depth 1/);
+});
+
+test('a live line shows only on its own position, and a reconnect asks again', async ({ page }) => {
+  const server = await scriptedServer(page, { analysis: true });
+  server.game({
+    humanColor: 'white',
+    moves: ['e2e4', 'e7e5'],
+    fen: AFTER_E4_E5,
+    lastMove: 'e7e5',
+    phase: 'over',
+    result: 'black',
+    termination: 'resignation',
+  });
+  // Nothing is searched behind the game-over dialog.
+  await page.getByRole('button', { name: 'Analyse' }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  expect(server.analyses).toEqual([]);
+  await page.getByRole('dialog').getByRole('button', { name: 'Review game' }).click();
+  const stats = page.getByTestId('search-stats');
+  await expect.poll(() => server.analyses).toEqual([{ type: 'analyse', ply: 2 }]);
+  server.analysis({ ply: 2, fen: AFTER_E4_E5, info: { depth: 7, score: { cp: 25 }, pv: ['Nf3'] } });
+  await expect(stats).toHaveText(/^depth 7/);
+  await expect(board(page)).toHaveAttribute('data-best-move', 'g1f3');
+
+  // Until the new search reports, the last line is about another position.
+  await step(page, 'Previous move').click();
+  await expectFen(page, AFTER_E4);
+  await expect(stats).toHaveCount(0);
+  await expect(board(page)).not.toHaveAttribute('data-best-move');
+  await expect.poll(() => server.analyses.at(-1)).toEqual({ type: 'analyse', ply: 1 });
+
+  server.drop();
+  await expect.poll(() => server.analyses.length, { timeout: 10_000 }).toBe(3);
+  expect(server.analyses.at(-1)).toEqual({ type: 'analyse', ply: 1 });
 });
 
 test('the move list keeps the selected move in view, and the page stays put', async ({ page }) => {

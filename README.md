@@ -11,8 +11,8 @@ Each paired browser plays its own game against an engine, as white or black, fro
 start or any FEN, limited by depth or move time or at a beginner level. The server decides every
 move and result, automatic draws included. For learning there are hints, takebacks, a verdict on
 each of your moves with the better one when you missed it, and a review of the finished game,
-with a live engine search of each position behind Analyse; Copy PGN takes a game elsewhere. For engine work, the live search and the UCI transcript wait
-behind More.
+with a live engine search of each position behind Analyse; Copy PGN takes a game elsewhere. For
+engine work, the live search and the UCI transcript wait behind More.
 
 ## Quick start
 
