@@ -736,6 +736,11 @@ button.stack {
   flex: 1;
 }
 
+button.icon[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--panel-raised);
+}
+
 button.icon {
   display: grid;
   place-items: center;

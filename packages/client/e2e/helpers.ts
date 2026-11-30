@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import type { GameState, SearchReport, ServerMessage } from '@stratchess-ui/shared';
+import type { AnalysisUpdate, GameState, SearchReport, ServerMessage } from '@stratchess-ui/shared';
 
 // The server runs the fake engine, which answers its first legal move (see playwright.config.ts).
 export const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
@@ -175,34 +175,51 @@ const SCRIPTED_GAME: GameState = {
   hintsLeft: 3,
 };
 
-/** Stands in for the server, so a test can send exactly the messages it needs. */
-export async function scriptedServer(page: Page) {
+/**
+ * Stands in for the server, so a test can send exactly the messages it needs. `analysis`: the host
+ * has an analysis engine.
+ */
+export async function scriptedServer(page: Page, { analysis = false } = {}) {
   let send: (msg: ServerMessage) => void = () => {};
+  let drop = () => {};
+  // A connection gets the latest game, as from the real server.
+  let current = SCRIPTED_GAME;
   const newGames: unknown[] = [];
   const takebacks: unknown[] = [];
   const resigns: unknown[] = [];
   const hints: unknown[] = [];
+  const analyses: unknown[] = [];
   await page.routeWebSocket(/\/ws/, (ws) => {
     send = (msg) => ws.send(JSON.stringify(msg));
+    drop = () => void ws.close();
     ws.onMessage((data) => {
       const msg = JSON.parse(String(data));
       if (msg.type === 'new-game') newGames.push(msg);
       if (msg.type === 'takeback') takebacks.push(msg);
       if (msg.type === 'resign') resigns.push(msg);
       if (msg.type === 'hint') hints.push(msg);
+      if (msg.type === 'analyse' || msg.type === 'analyse-stop') analyses.push(msg);
     });
-    send({ type: 'hello', engines: [{ id: 'fake', name: 'Fake' }], hasGame: true });
-    send({ type: 'game', game: SCRIPTED_GAME });
+    const engines = [{ id: 'fake', name: 'Fake' }];
+    send({ type: 'hello', engines, hasGame: true, ...(analysis && { analysis: true as const }) });
+    send({ type: 'game', game: current });
   });
   await page.goto('/');
   await expectThinking(page);
   return {
-    game: (game: Partial<GameState>) => send({ type: 'game', game: { ...SCRIPTED_GAME, ...game } }),
+    game: (game: Partial<GameState>) => {
+      current = { ...SCRIPTED_GAME, ...game };
+      send({ type: 'game', game: current });
+    },
     search: (fen: string, info: SearchReport) => send({ type: 'search', fen, info }),
+    analysis: (update: AnalysisUpdate) => send({ type: 'analysis', ...update }),
+    /** Closes the socket, as a lost connection would; the page reconnects. */
+    drop: () => drop(),
     error: (reason: string) => send({ type: 'error', reason }),
     newGames,
     takebacks,
     resigns,
     hints,
+    analyses,
   };
 }

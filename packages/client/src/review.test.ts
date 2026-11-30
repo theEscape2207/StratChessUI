@@ -4,6 +4,8 @@ import {
   bestMoveInstead,
   boardAt,
   gamePositions,
+  liveBestMove,
+  liveLine,
   moveScores,
   reviewEval,
   verdictTally,
@@ -107,6 +109,30 @@ describe('bestMoveInstead', () => {
     expect(bestMoveInstead(judged, positions, 0)).toBeUndefined();
     expect(bestMoveInstead(judged, positions, 1)).toBeUndefined();
     expect(bestMoveInstead(unjudged, positions, 2)).toBeUndefined();
+  });
+});
+
+describe('liveLine', () => {
+  const line = { ply: 1, fen: AFTER_E4, info: { depth: 9, score: { cp: 20 }, pv: ['c5', 'Nf3'] } };
+
+  it('is the line while it is about the board', () => {
+    expect(liveLine(line, 1, AFTER_E4)).toBe(line);
+  });
+
+  it("drops a line about another step, or another game's position at the same step", () => {
+    expect(liveLine(line, 2, AFTER_E4_E5)).toBeUndefined();
+    expect(liveLine(line, 1, START_FEN)).toBeUndefined();
+    expect(liveLine(undefined, 1, AFTER_E4)).toBeUndefined();
+  });
+});
+
+describe('liveBestMove', () => {
+  it("reads the line's first move in the position it searched", () => {
+    expect(liveBestMove({ ply: 1, fen: AFTER_E4, info: { pv: ['c5', 'Nf3'] } })).toBe('c7c5');
+  });
+
+  it('has none for a line without a PV, as in a mated position', () => {
+    expect(liveBestMove({ ply: 0, fen: AFTER_E4, info: {}, done: true })).toBeUndefined();
   });
 });
 
