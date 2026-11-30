@@ -46,6 +46,12 @@ A profile with `"levels": true` also plays the beginner opponent's levels, which
 StratChess only. Point it at the same release as the normal profile: adopting a release rechecks
 the levels (#94).
 
+A profile with `"analysis": true` searches the positions of a finished game in review, 8 seconds
+each, and is not offered as an opponent; at most one profile may have it, and not with `levels`.
+Give it more Threads and Hash than the play profiles. Its engine starts with the first request,
+takes one of the engine slots (below), and stops when review asks, when the browser disconnects,
+and 60 seconds after its last search.
+
 Run StratChess from a [release](https://github.com/theEscape2207/StratChess/releases), not a local
 build. Download it next to `engines.json` (PowerShell), then point the profile's `executable` and
 `cwd` at that folder; the release is one `.exe` that needs nothing else there:

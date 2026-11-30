@@ -13,7 +13,7 @@ import { buildApp, type AppOptions } from './app.ts';
 import { Controller } from './game/controller.ts';
 import { memoryStore, Pairings, type PairingStore } from './pairing.ts';
 import { UciEngine } from './uci/engine.ts';
-import { fakeProfile } from './uci/fake-profile.ts';
+import { fakeAnalysisProfile, fakeProfile } from './uci/fake-profile.ts';
 
 const CODE = '123456';
 const ADDRESS = '192.0.2.1';
@@ -634,6 +634,197 @@ describe('server', () => {
         type: 'game',
         game: { result: 'white', termination: 'checkmate' },
       });
+    });
+  });
+});
+
+describe('review analysis', () => {
+  /** A finished game: 1.e4 a5, then resigned. */
+  async function finishedGame() {
+    const client = await browserInGame();
+    await playAndExpect(client, 'e2e4', 'a7a5');
+    client.send({ type: 'resign' });
+    const over = await untilGameOrError(client, 'over');
+    if (over.type !== 'game') throw new Error(`expected the game, got ${over.reason}`);
+    return { client, game: over.game };
+  }
+
+  /** The analysis messages for `ply`, up to its final line. */
+  async function analysed(client: Client, ply: number) {
+    client.send({ type: 'analyse', ply });
+    const lines = [];
+    for (;;) {
+      const msg = await client.next();
+      if (msg.type === 'error') throw new Error(msg.reason);
+      if (msg.type !== 'analysis') continue;
+      expect(msg.ply).toBe(ply);
+      lines.push(msg);
+      if (msg.done) return lines;
+    }
+  }
+
+  /** Asks for `ply` until a slot is free for the analysis engine, as `sendOnceSlotFree` does. */
+  async function analysedOnceSlotFree(client: Client, ply: number, limit: number) {
+    for (;;) {
+      try {
+        return await analysed(client, ply);
+      } catch (error) {
+        expect((error as Error).message).toBe(engineLimitError(limit).reason);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+    }
+  }
+
+  /** The analysis engines started so far. */
+  async function analysisEngines(start: MockInstance<typeof UciEngine.start>) {
+    const engines = await startedEngines(start);
+    return engines.filter((engine) => engine.profile.analysis);
+  }
+
+  const goCount = (engine: UciEngine) =>
+    engine.transcript().filter((line) => line.startsWith('> go ')).length;
+
+  it('is offered by hello, but not as an opponent', async () => {
+    await build({ profiles: [fakeProfile('legal'), fakeAnalysisProfile()] });
+    const client = await connect(app, await pairedToken());
+    expect(await client.next()).toEqual({
+      type: 'hello',
+      engines: [{ id: 'fake', name: 'StratChess (fake)' }],
+      hasGame: false,
+      analysis: true,
+    });
+    client.send({ ...NEW_GAME, engineId: 'fake-analysis' });
+    expect(await client.next()).toEqual({ type: 'error', reason: 'unknown engine: fake-analysis' });
+  });
+
+  it("streams a finished game's position, then its final line", async () => {
+    await build({ profiles: [fakeProfile('legal'), fakeAnalysisProfile()] });
+    const { client, game } = await finishedGame();
+    const lines = await analysed(client, 2);
+    expect(lines.length).toBeGreaterThan(1);
+    expect(lines.at(-2)).toEqual({
+      type: 'analysis',
+      ply: 2,
+      fen: game.fen,
+      info: expect.objectContaining({ depth: 1, score: { cp: 0 } }) as object,
+    });
+    expect(lines.at(-1)).toMatchObject({ ply: 2, fen: game.fen, done: true, info: { depth: 1 } });
+    expect(lines.at(-1)!.info.pv![0]).toBe('Na3');
+  });
+
+  it('is refused during play, starting no engine, and for a ply past the game', async () => {
+    await build({ profiles: [fakeProfile('legal'), fakeAnalysisProfile()] });
+    const start = vi.spyOn(UciEngine, 'start');
+    const playing = await browserInGame();
+    playing.send({ type: 'analyse', ply: 0 });
+    expect(await playing.next()).toEqual({ type: 'error', reason: 'the game is not over' });
+    expect(start).toHaveBeenCalledOnce();
+
+    const { client } = await finishedGame();
+    client.send({ type: 'analyse', ply: 3 });
+    expect(await client.next()).toEqual({ type: 'error', reason: 'no position after 3 moves' });
+  });
+
+  it('is refused on a server with no analysis profile', async () => {
+    await build();
+    const { client } = await finishedGame();
+    client.send({ type: 'analyse', ply: 0 });
+    expect(await client.next()).toEqual({
+      type: 'error',
+      reason: 'no analysis engine on this server',
+    });
+  });
+
+  it('drops a search superseded by a step, sending nothing more of it', async () => {
+    // Every position after 1.e4 is searched until `stop`.
+    await build({ profiles: [fakeProfile('legal'), fakeAnalysisProfile(['--hold=e2e4'])] });
+    const start = vi.spyOn(UciEngine, 'start');
+    const { client } = await finishedGame();
+    client.send({ type: 'analyse', ply: 2 });
+    await vi.waitFor(async () => expect(goCount((await analysisEngines(start))[0]!)).toBe(1));
+
+    expect(await analysed(client, 0)).toContainEqual(expect.objectContaining({ done: true }));
+    const plies = client.seen.flatMap((msg) => (msg.type === 'analysis' ? [msg.ply] : []));
+    expect(plies.every((ply) => ply === 0)).toBe(true);
+    expect(await analysisEngines(start)).toHaveLength(1);
+  });
+
+  it('answers a ply searched before at once, from what it found', async () => {
+    await build({ profiles: [fakeProfile('legal'), fakeAnalysisProfile()] });
+    const start = vi.spyOn(UciEngine, 'start');
+    const { client } = await finishedGame();
+    const first = (await analysed(client, 2)).at(-1);
+    await analysed(client, 1);
+
+    expect(await analysed(client, 2)).toEqual([first]);
+    const [engine] = await analysisEngines(start);
+    expect(goCount(engine!)).toBe(2);
+  });
+
+  it('answers a position with no legal moves at once, starting no engine', async () => {
+    await build({ profiles: [fakeProfile('legal'), fakeAnalysisProfile()] });
+    const start = vi.spyOn(UciEngine, 'start');
+    const { client } = await tokenInGame({ depth: 1 }, MATE_IN_ONE_FEN);
+    client.send({ type: 'move', uci: 'a1a8' });
+    const over = await untilGameOrError(client, 'over');
+    expect(over).toMatchObject({ game: { termination: 'checkmate' } });
+
+    expect(await analysed(client, 1)).toEqual([
+      {
+        type: 'analysis',
+        ply: 1,
+        fen: (over as { game: { fen: string } }).game.fen,
+        info: {},
+        done: true,
+      },
+    ]);
+    expect(start).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['analyse-stop', 60_000, (client: Client) => client.send({ type: 'analyse-stop' })],
+    ['the socket closing', 60_000, (client: Client) => client.ws.terminate()],
+    ['the idle period running out', 200, () => {}],
+  ])('frees its slot on %s', async (_name, graceMs, release) => {
+    await build({
+      engineLimit: 1,
+      graceMs,
+      profiles: [fakeProfile('legal'), fakeAnalysisProfile()],
+    });
+    const { client } = await finishedGame();
+    await analysedOnceSlotFree(client, 0, 1);
+    const other = await connect(app, await pairedToken());
+    expect(await other.next()).toMatchObject({ type: 'hello' });
+    release(client);
+    expect(await startOnceSlotFree(other, 1)).toMatchObject({ game: { phase: 'starting' } });
+  });
+
+  it("frees its slot for the browser's own new game", async () => {
+    await build({ engineLimit: 1, profiles: [fakeProfile('legal'), fakeAnalysisProfile()] });
+    const { client } = await finishedGame();
+    await analysedOnceSlotFree(client, 0, 1);
+    client.send(NEW_GAME);
+    expect(await untilGameOrError(client, 'starting')).toMatchObject({ type: 'game' });
+  });
+
+  it('reports a failed analysis engine, leaving the game as it was, and restarts it', async () => {
+    const analysis = fakeAnalysisProfile();
+    const working = analysis.args;
+    analysis.args = fakeProfile('crash-on-go').args;
+    await build({ profiles: [fakeProfile('legal'), analysis] });
+    const start = vi.spyOn(UciEngine, 'start');
+    const { client } = await finishedGame();
+    client.send({ type: 'analyse', ply: 1 });
+    expect(await client.next()).toEqual({
+      type: 'error',
+      reason: 'analysis engine failed: engine exited (code 3)',
+    });
+
+    analysis.args = working;
+    expect((await analysed(client, 1)).at(-1)).toMatchObject({ done: true });
+    expect(await analysisEngines(start)).toHaveLength(2);
+    expect(client.seen.filter((msg) => msg.type === 'game').at(-1)).toMatchObject({
+      game: { phase: 'over', termination: 'resignation' },
     });
   });
 });

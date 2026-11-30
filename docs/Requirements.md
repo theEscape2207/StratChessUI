@@ -73,6 +73,8 @@ which each browser remembers open or closed (#76). No separate view, no configur
 | Move feedback       | The verdicts' scores, and the best move's line only when another move was played; a best move shown counts as hinted    | A line after the move played would hand out the next turn's hint; without the rule, Undo turns any fault into a free best (#92, 2026-11-22)                                      |
 | Alternative best    | A best move that the move played outscored in its own search is "the alternative", with no ★; verdicts unchanged        | Two searches at different depths disagree by noise; the owner watches it before verdicts change (#127, 2026-11-24)                                                               |
 | Mate                | A move that mates shows a # badge and "is checkmate"; one the engine did not rank first is best, with no best line      | Nothing beats a mate; "excellent" and "Best was" beside one read as wrong (#127, 2026-11-24)                                                                                     |
+| Review analysis     | A host profile marked `analysis` searches a finished game's ply for 8 s in its own engine; not an opponent              | The play profiles are too weak and the game's engine has quit. Only a finished game, so hint and praise rules hold; by ply, so on the game line (#125, 2026-11-30)               |
+| Analysis lifecycle  | Started by the first request; quit on stop, on disconnect or after 60 s idle; each ply's final line kept for the game   | A phone left on review would hold a slot, and a restart costs about 130 ms. Stepping back and forth is the main use, so a ply is searched once (#125, 2026-11-30)                |
 | PGN export          | Copy PGN in the toolbar, to the clipboard; human verdicts as glyphs, strength as custom tags                            | Keeps a game without a database and opens it in an outside analysis board; a stopgap for the owner, not for GameReview (#65, 2026-11-22)                                         |
 
 ## Architecture constraints (independent of stack)
@@ -193,7 +195,7 @@ in build tooling (Vite, ESLint, TypeScript) rather than in the chess or server c
   thresholds (#114) are tuned from real games.
 - **Several users:** one game per paired browser serves a household. Accounts, or a game that moves
   between a player's devices, have no milestone.
-- **Analysis:** linear move navigation or variation tree; continuous analysis; multiple engines;
+- **Analysis:** linear move navigation or variation tree; multiple engines;
   when to build the engine option forms, as profiles on the host set options until then.
 - **Engine vs engine:** per-side profiles and limits; bundled Stockfish (GPL source obligations) or
   user-supplied binary.

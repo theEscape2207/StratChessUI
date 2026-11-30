@@ -96,6 +96,7 @@ function open(
     slots,
     refused: () => {},
     timeouts,
+    analysisIdleMs: 60_000,
     log: (text) => logged.push(text),
     rng,
     send: (msg) => {

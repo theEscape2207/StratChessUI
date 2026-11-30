@@ -5,7 +5,7 @@ import { buildApp, defaultHosts } from './app.ts';
 import { hostDir } from './host-dir.ts';
 import { loadProfiles, ProfileError, type EngineProfile } from './engines/profiles.ts';
 import { fileStore, memoryStore, Pairings } from './pairing.ts';
-import { fakeProfile } from './uci/fake-profile.ts';
+import { fakeAnalysisProfile, fakeProfile } from './uci/fake-profile.ts';
 import { logToFile } from './log-file.ts';
 
 if (process.env.LOG_FILE) logToFile(process.env.LOG_FILE);
@@ -17,13 +17,14 @@ const pairingsFile = join(hostDir(), 'pairings.json');
 
 /**
  * `FAKE_ENGINE=<mode>` serves only test engines, for Playwright: the fake in that mode, then one
- * that plays levels, second so that it is never the form's default.
+ * that plays levels, second so that it is never the form's default, and one for analysis.
  */
 function profiles(): EngineProfile[] {
   if (process.env.FAKE_ENGINE)
     return [
       fakeProfile(process.env.FAKE_ENGINE),
       { ...fakeProfile('scored'), id: 'fake-play', name: 'StratChess (fake play)', levels: true },
+      fakeAnalysisProfile(),
     ];
   if (!existsSync(enginesFile)) {
     console.warn(`no ${enginesFile}; copy engines.example.json to play against an engine`);

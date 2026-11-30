@@ -14,6 +14,14 @@
       "executable": "engines/stratchess-0.10.0/StratChess-0.10.0-windows-x64.exe",
       "cwd": "engines/stratchess-0.10.0",
       "options": { "Threads": 2, "Hash": 256 }
+    },
+    {
+      "id": "stratchess-analysis",
+      "name": "Analysis",
+      "executable": "engines/stratchess-0.10.0/StratChess-0.10.0-windows-x64.exe",
+      "cwd": "engines/stratchess-0.10.0",
+      "options": { "Threads": 8, "Hash": 512 },
+      "analysis": true
     }
   ]
 }

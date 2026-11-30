@@ -19,5 +19,16 @@ export function fakeProfile(
     args: [FAKE, `--mode=${mode}`, ...args],
     options,
     levels: false,
+    analysis: false,
+  };
+}
+
+/** The analysis profile: the scored fake, which answers any search at once. */
+export function fakeAnalysisProfile(args: string[] = []): EngineProfile {
+  return {
+    ...fakeProfile('scored', {}, args),
+    id: 'fake-analysis',
+    name: 'StratChess (fake analysis)',
+    analysis: true,
   };
 }
