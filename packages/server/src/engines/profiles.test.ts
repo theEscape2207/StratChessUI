@@ -27,6 +27,7 @@ describe('engine profiles', () => {
       cwd: resolve(BASE, 'engines'),
       options: { Threads: LIMITS.maxThreads, Hash: LIMITS.maxHashMiB, Contempt: 10 },
       levels: false,
+      analysis: false,
     });
   });
 
@@ -36,6 +37,24 @@ describe('engine profiles', () => {
       BASE,
     );
     expect(profile!.levels).toBe(true);
+  });
+
+  it('marks one analysis profile, which plays no levels', () => {
+    const engines = [
+      { id: 'play', executable: 'e' },
+      { id: 'deep', executable: 'e', analysis: true },
+    ];
+    expect(parseProfiles({ engines }, BASE).map((p) => p.analysis)).toEqual([false, true]);
+    const twice = [...engines, { id: 'deeper', executable: 'e', analysis: true }];
+    expect(() => parseProfiles({ engines: twice }, BASE)).toThrow(
+      'only one analysis profile allowed: deep, deeper',
+    );
+    const levelled = [{ id: 'x', executable: 'e', analysis: true, levels: true }];
+    expect(() => parseProfiles({ engines: levelled }, BASE)).toThrow(
+      'engines[0]: an analysis profile cannot play levels',
+    );
+    const loose = [{ id: 'x', executable: 'e', analysis: 'yes' }];
+    expect(() => parseProfiles({ engines: loose }, BASE)).toThrow('engines[0].analysis');
   });
 
   it.each(['Threads', 'hAsH'])(

@@ -86,6 +86,15 @@ describe('protocol', () => {
     expect(parseClientMessage(raw)).toEqual({ type: 'hint' });
   });
 
+  it('accepts analysis of a ply as a whole number from 0, leaving the range to the server', () => {
+    const analyse = (ply: unknown) => parseClientMessage(JSON.stringify({ type: 'analyse', ply }));
+    expect(analyse(0)).toEqual({ type: 'analyse', ply: 0 });
+    expect(analyse(500)).toEqual({ type: 'analyse', ply: 500 });
+    for (const ply of [-1, 1.5, '2', null, undefined]) expect(analyse(ply)).toBeUndefined();
+    const stop = JSON.stringify({ type: 'analyse-stop', ply: 3 });
+    expect(parseClientMessage(stop)).toEqual({ type: 'analyse-stop' });
+  });
+
   it('allows a hint on the human turn: a first stage while any are left, a second for free', () => {
     const human = { phase: 'human', hintsLeft: 1 } as const;
     expect(canHint(human)).toBe(true);

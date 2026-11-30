@@ -15,6 +15,8 @@ export type EngineProfile = {
   options: Record<string, OptionValue>;
   /** Plays the beginner opponent's levels, whose table is calibrated for StratChess only. */
   levels: boolean;
+  /** Runs the live search of finished games, and is offered for nothing else. At most one. */
+  analysis: boolean;
 };
 
 /** Host-wide caps, applied whatever a profile asks for. */
@@ -36,12 +38,16 @@ export function parseProfiles(json: unknown, baseDir: string): EngineProfile[] {
     throw new ProfileError('expected { "engines": [ ... ] }');
   }
   const seen = new Set<string>();
-  return (json as { engines: unknown[] }).engines.map((raw, index) => {
+  const profiles = (json as { engines: unknown[] }).engines.map((raw, index) => {
     const profile = parseProfile(raw, `engines[${index}]`, baseDir);
     if (seen.has(profile.id)) throw new ProfileError(`duplicate engine id: ${profile.id}`);
     seen.add(profile.id);
     return profile;
   });
+  const analysis = profiles.filter((p) => p.analysis).map((p) => p.id);
+  if (analysis.length > 1)
+    throw new ProfileError(`only one analysis profile allowed: ${analysis.join(', ')}`);
+  return profiles;
 }
 
 function parseProfile(raw: unknown, where: string, baseDir: string): EngineProfile {
@@ -71,8 +77,12 @@ function parseProfile(raw: unknown, where: string, baseDir: string): EngineProfi
       throw new ProfileError(`${where}.options.${name}: expected a string, number or boolean`);
     }
   }
-  if (p.levels !== undefined && typeof p.levels !== 'boolean')
-    throw new ProfileError(`${where}.levels: expected true or false`);
+  for (const flag of ['levels', 'analysis']) {
+    if (p[flag] !== undefined && typeof p[flag] !== 'boolean')
+      throw new ProfileError(`${where}.${flag}: expected true or false`);
+  }
+  if (p.levels === true && p.analysis === true)
+    throw new ProfileError(`${where}: an analysis profile cannot play levels`);
   const absolute = (path: string | undefined) =>
     path === undefined || isAbsolute(path) ? path : resolve(baseDir, path);
   return {
@@ -83,6 +93,7 @@ function parseProfile(raw: unknown, where: string, baseDir: string): EngineProfi
     cwd: absolute(text('cwd', false)),
     options: capOptions(options as Record<string, OptionValue>, `${where}.options`),
     levels: p.levels === true,
+    analysis: p.analysis === true,
   };
 }
 

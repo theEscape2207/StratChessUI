@@ -6,6 +6,11 @@ const MAX_PV_PLIES = 32;
 
 const FLIPPED_BOUND = { lower: 'upper', upper: 'lower' } as const;
 
+/** The board's arrow is the PV's first move, and an engine's PV need not lead with its best move. */
+export function withBestMoveFirst(info: SearchInfo | undefined, bestMove: string): SearchInfo {
+  return { ...info, pv: info?.pv?.[0] === bestMove ? info.pv : [bestMove] };
+}
+
 /** Converts a line from a search of `fen`; the PV is engine output, so it is checked move by move. */
 export function searchReport(fen: string, info: SearchInfo): SearchReport {
   const report: SearchReport = {};

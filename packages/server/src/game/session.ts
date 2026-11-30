@@ -36,7 +36,8 @@ import {
   surrenders,
   type Level,
 } from './opponent.ts';
-import { searchReport } from './search-report.ts';
+import { ReviewAnalysis } from './review-analysis.ts';
+import { searchReport, withBestMoveFirst } from './search-report.ts';
 import { Throttle } from './throttle.ts';
 import { TranscriptFeed } from './transcript.ts';
 import {
@@ -55,6 +56,8 @@ export type SessionOptions = {
   /** A request turned away for lack of an engine slot, for the log. */
   refused: (reason: string) => void;
   timeouts?: Partial<Timeouts>;
+  /** How long a finished game's analysis engine outlives its last search. */
+  analysisIdleMs: number;
   /** Where the build each game runs against, and engine failures with transcripts, are reported. */
   log: (text: string) => void;
   /** The beginner opponent's dice; `Math.random` unless a test needs them fixed. */
@@ -122,6 +125,8 @@ type Game = {
   revealed: boolean[];
   /** The moves of the turn a hint is being found for, which a second request must not overtake. */
   hinting?: readonly string[];
+  /** The live search of the finished game's positions, from its first request on. */
+  review?: ReviewAnalysis;
 };
 
 const TRANSCRIPT_TAIL = 20;
@@ -159,6 +164,8 @@ export class GameSession {
   private readonly options: SessionOptions;
   /** The current game; an engine callback for any other game is stale and ignored. */
   private game?: Game;
+  /** A new game waits for the old one's analysis engine to exit, which nothing may restart. */
+  private replacing = false;
 
   constructor(options: SessionOptions) {
     this.options = options;
@@ -182,7 +189,7 @@ export class GameSession {
    * move. An invalid request leaves the current game as it was.
    */
   async newGame(request: NewGameRequest): Promise<void> {
-    const profile = this.options.profiles.find((p) => p.id === request.engineId);
+    const profile = this.options.profiles.find((p) => p.id === request.engineId && !p.analysis);
     if (!profile) return this.error(`unknown engine: ${request.engineId}`);
     const strength: Strength =
       'level' in request ? { level: request.level } : { limit: request.limit };
@@ -191,6 +198,13 @@ export class GameSession {
     const start = parseStartFen(request.fen ?? START_FEN);
     if (!start.ok) return this.error(start.reason);
     const { slots } = this.options;
+    // Its slot is this browser's to reuse, so it is freed first. Awaited only then: the game is
+    // replaced at once otherwise, and a request after this one must find the new game.
+    const review = this.game?.review;
+    if (review) {
+      this.replacing = true;
+      await review.stop().finally(() => (this.replacing = false));
+    }
     // Decided before the engine starts: asked to move in a finished position, it would answer
     // a null move, or fail to start for nothing.
     const ended = outcome([start.fen]);
@@ -328,6 +342,40 @@ export class GameSession {
     return !busy;
   }
 
+  /**
+   * Starts a live search of the finished game's position after `ply` moves, superseding any
+   * running one. Its engine is the host's analysis profile, not the game's.
+   */
+  analyse(ply: number): void {
+    const game = this.game;
+    if (!game) return this.error('no game in progress');
+    if (game.state.phase !== 'over') return this.error('the game is not over');
+    const profile = this.options.profiles.find((p) => p.analysis);
+    if (!profile) return this.error('no analysis engine on this server');
+    if (ply > game.state.moves.length) return this.error(`no position after ${ply} moves`);
+    if (this.replacing) return;
+    game.review ??= new ReviewAnalysis({
+      profile,
+      slots: this.options.slots,
+      timeouts: this.options.timeouts,
+      startFen: game.state.startFen,
+      moves: game.state.moves,
+      positions: game.positions,
+      idleMs: this.options.analysisIdleMs,
+      reportIntervalMs: REPORT_INTERVAL_MS,
+      send: this.options.send,
+      refuseAtLimit: () => this.error(`${this.limitReached()}, try again later`),
+      log: this.options.log,
+      transcriptTail: TRANSCRIPT_TAIL,
+    });
+    game.review.analyse(ply);
+  }
+
+  /** Quits the analysis engine, keeping what it found for the game. */
+  stopAnalysis(): void {
+    void this.game?.review?.stop();
+  }
+
   /** Someone is connected again, so an engine not yet stopped stays. */
   keepEngine(): void {
     if (this.game) this.game.engineUnwanted = false;
@@ -336,9 +384,9 @@ export class GameSession {
   /** Ends the game, stopping its engine. */
   async close(): Promise<void> {
     this.game?.transcript.cancel();
-    const engine = this.game?.engine;
+    const { engine, review } = this.game ?? {};
     this.game = undefined;
-    await engine?.quit();
+    await Promise.all([engine?.quit(), review?.stop()]);
   }
 
   private play(game: Game, uci: string, fen: string): void {
@@ -522,9 +570,7 @@ export class GameSession {
     }
     const { info, bestMove } = result;
     if (!info?.score) return null;
-    // The feedback names the best move by the PV's first, and an engine's PV need not lead with it.
-    const pv = info.pv?.[0] === bestMove ? info.pv : [bestMove];
-    const report = searchReport(fen, { ...info, pv });
+    const report = searchReport(fen, withBestMoveFirst(info, bestMove));
     if (!report.score) return null;
     const second = secondBest(fen, info, result.second);
     return {
@@ -728,9 +774,10 @@ export class GameSession {
 
   private endCurrent(): void {
     this.game?.transcript.cancel();
-    const engine = this.game?.engine;
+    const { engine, review } = this.game ?? {};
     this.game = undefined;
     void engine?.quit();
+    void review?.stop();
   }
 
   private report(game: Game, fen: string, info: SearchInfo): void {
@@ -746,9 +793,15 @@ export class GameSession {
     this.options.send({ type: 'game', game: game.state });
   }
 
-  private refuseAtLimit(): void {
+  /** The reason a request needing an engine is refused, logged. */
+  private limitReached(): string {
     const reason = `limit of ${this.options.slots.limit} engines reached`;
     this.options.refused(reason);
+    return reason;
+  }
+
+  private refuseAtLimit(): void {
+    const reason = this.limitReached();
     // The browser has blanked its game to ask for a new one, or moved the piece, so it needs this
     // one back. The error comes last, as a game state clears the browser's notice.
     if (this.game) {

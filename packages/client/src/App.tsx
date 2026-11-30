@@ -221,6 +221,8 @@ function Game({ token, onUnpaired }: { token: string; onUnpaired: () => void }) 
         setEvalScore((last) => nextEval(last, msg.info));
         return setSearch({ fen: msg.fen, info: msg.info });
       }
+      // Review does not show the live search.
+      if (msg.type === 'analysis') return;
       if (msg.type === 'transcript') {
         const { lines, reset } = msg;
         return setTranscript((last) => appendTranscript(reset ? [] : last, lines));

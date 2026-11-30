@@ -38,7 +38,14 @@ export type ClientMessage =
   | { type: 'resign' }
   /** For the turn the server is at: its first stage, or the second of one already shown. */
   | { type: 'hint' }
-  | ({ type: 'new-game' } & NewGameRequest);
+  | ({ type: 'new-game' } & NewGameRequest)
+  /**
+   * A live search of a finished game's position after `ply` moves, 0 to the game's length, which
+   * supersedes any running one. The server derives the position from its own moves.
+   */
+  | { type: 'analyse'; ply: number }
+  /** Ends the live search and frees its engine. */
+  | { type: 'analyse-stop' };
 
 /** `levels`: the profile plays the beginner opponent's levels as well as limits. */
 export type EngineChoice = { id: string; name: string; levels?: true };
@@ -159,6 +166,12 @@ export type SearchReport = {
 /** A search line and the position searched, which the board has left once the engine moves. */
 export type SearchUpdate = { fen: string; info: SearchReport };
 
+/**
+ * A line of the live search of a finished game's position after `ply` moves. `done` marks the
+ * search's final line, which a position with no legal moves gets at once, with an empty `info`.
+ */
+export type AnalysisUpdate = SearchUpdate & { ply: number; done?: true };
+
 /** One line to or from the engine; `stderr` lines are received too, on the other stream. */
 export type TranscriptLine = { dir: 'sent' | 'received' | 'stderr'; text: string };
 
@@ -178,9 +191,11 @@ export function appendTranscript(
 
 export type ServerMessage =
   /** With `hasGame` false no `game` follows, so a page still showing one shows one that is gone. */
-  | { type: 'hello'; engines: EngineChoice[]; hasGame: boolean }
+  /** `analysis`: the host has an engine for the live search of a finished game. */
+  | { type: 'hello'; engines: EngineChoice[]; hasGame: boolean; analysis?: true }
   | { type: 'game'; game: GameState }
   | ({ type: 'search' } & SearchUpdate)
+  | ({ type: 'analysis' } & AnalysisUpdate)
   /** New lines of the current game's transcript; with `reset`, all of it, replacing the last. */
   | { type: 'transcript'; lines: TranscriptLine[]; reset?: true }
   | { type: 'error'; reason: string };
@@ -209,6 +224,11 @@ export function parseClientMessage(raw: string): ClientMessage | undefined {
   if (msg.type === 'takeback') return { type: 'takeback' };
   if (msg.type === 'resign') return { type: 'resign' };
   if (msg.type === 'hint') return { type: 'hint' };
+  if (msg.type === 'analyse')
+    return Number.isInteger(msg.ply) && (msg.ply as number) >= 0
+      ? { type: 'analyse', ply: msg.ply as number }
+      : undefined;
+  if (msg.type === 'analyse-stop') return { type: 'analyse-stop' };
   if (msg.type !== 'new-game') return undefined;
   const strength = parseStrength(msg);
   if (msg.humanColor !== 'white' && msg.humanColor !== 'black') return undefined;

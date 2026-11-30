@@ -55,11 +55,14 @@ export class Controller {
     const browser = known ?? this.addBrowser(token);
     browser.connection = connection;
     this.browserOf.set(connection, browser);
-    const engines = this.options.profiles.map(({ id, name, levels }) =>
-      levels ? { id, name, levels: true as const } : { id, name },
-    );
+    const { profiles } = this.options;
+    const engines = profiles
+      .filter((p) => !p.analysis)
+      .map(({ id, name, levels }) => (levels ? { id, name, levels: true as const } : { id, name }));
     const game = browser.session.state;
-    connection.send({ type: 'hello', engines, hasGame: game !== undefined });
+    const hasGame = game !== undefined;
+    const analysis = profiles.some((p) => p.analysis) && { analysis: true as const };
+    connection.send({ type: 'hello', engines, hasGame, ...analysis });
     if (game) connection.send({ type: 'game', game });
     const search = browser.session.search;
     if (search) connection.send({ type: 'search', ...search });
@@ -75,6 +78,8 @@ export class Controller {
     if (msg.type === 'takeback') return browser.session.takeBack();
     if (msg.type === 'resign') return browser.session.resign();
     if (msg.type === 'hint') return browser.session.hint();
+    if (msg.type === 'analyse') return browser.session.analyse(msg.ply);
+    if (msg.type === 'analyse-stop') return browser.session.stopAnalysis();
     browser.session.move(msg.uci);
   }
 
@@ -82,6 +87,8 @@ export class Controller {
     const browser = this.browserOf.get(connection);
     if (browser?.connection !== connection) return;
     browser.connection = undefined;
+    // Nobody is watching it, and a restart costs little.
+    browser.session.stopAnalysis();
     const { address } = connection;
     this.options.log(
       `${address} socket closed, grace period of ${this.options.graceMs} ms started`,
@@ -112,6 +119,7 @@ export class Controller {
         send: (msg) => browser.connection?.send(msg),
         refused: (reason) => this.options.log(`${browser.connection?.address} refused: ${reason}`),
         timeouts: this.options.timeouts,
+        analysisIdleMs: this.options.graceMs,
         log: this.options.log,
       }),
     };
