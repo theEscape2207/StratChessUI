@@ -143,6 +143,9 @@ machine's name and its IPv4 addresses. `FAKE_ENGINE=legal` replaces the configur
 the test engine (`packages/server/src/uci/fake-engine.ts`), as Playwright does; with it,
 pairings are not saved and `PAIRING_CODE` fixes the code.
 
+Coding agents start at [`CLAUDE.md`](CLAUDE.md) (Claude) or [`AGENTS.md`](AGENTS.md) (Codex);
+project skills live in `.claude/skills/`, with Codex adapters in `.agents/skills/`.
+
 ### Layout
 
 | Package           | Role                                                                    |
