@@ -24,11 +24,12 @@ function Get-FullPath([string]$Unresolved) {
 }
 
 function Get-Worktrees([string]$Checkout) {
-    # One block per worktree: "worktree <path>", then "branch refs/heads/<b>" or "detached".
+    # One block per worktree: "worktree <path>", "branch refs/heads/<b>" or "detached", "locked [reason]".
     $found = @()
     foreach ($line in @(git -C $Checkout worktree list --porcelain)) {
-        if ($line -match '^worktree (.+)$') { $found += [pscustomobject]@{ Dir = Get-FullPath $Matches[1]; Branch = $null } }
+        if ($line -match '^worktree (.+)$') { $found += [pscustomobject]@{ Dir = Get-FullPath $Matches[1]; Branch = $null; Lock = $null } }
         elseif ($line -match '^branch refs/heads/(.+)$') { $found[-1].Branch = $Matches[1] }
+        elseif ($line -match '^locked ?(.*)$') { $found[-1].Lock = $Matches[1] }
     }
     $found
 }
@@ -60,23 +61,33 @@ function Remove-Worktree {
     }
     if (-not $wt.Branch) { Stop-Removal 'it has no branch (detached HEAD).' }
     if ($wt.Branch -eq 'main') { Stop-Removal 'it has main checked out.' }
+    if ($null -ne $wt.Lock) {
+        Stop-Removal "git has it locked ($($wt.Lock)); the session that locked it must exit, or run git worktree unlock if it has."
+    }
 
-    git -C $main fetch --quiet origin | Out-Host
+    # --prune drops origin/<branch> once GitHub has deleted it, so it exists only while the remote branch does.
+    git -C $main fetch --quiet --prune origin | Out-Host
     if ($LASTEXITCODE -ne 0) { Stop-Removal 'git fetch failed.' }
     git -C $main merge-base --is-ancestor "refs/heads/$($wt.Branch)" origin/main | Out-Host
     if ($LASTEXITCODE -ne 0) { Stop-Removal "$($wt.Branch) is not merged into origin/main." }
-    $dirty = @(git -C $wt.Dir status --porcelain)
+    $remoteRef = "refs/remotes/origin/$($wt.Branch)"
+    git -C $main rev-parse --verify --quiet $remoteRef | Out-Null
+    $hasRemote = $LASTEXITCODE -eq 0
+    if ($hasRemote) {
+        git -C $main merge-base --is-ancestor $remoteRef origin/main | Out-Host
+        if ($LASTEXITCODE -ne 0) { Stop-Removal "origin/$($wt.Branch) has commits not in origin/main." }
+    }
+    # Explicit, because status.showUntrackedFiles=no would hide new files here and in git worktree remove.
+    $dirty = @(git -C $wt.Dir status --porcelain --untracked-files=all)
     if ($LASTEXITCODE -ne 0) { Stop-Removal "git status failed in $($wt.Dir)." }
     if ($dirty.Count) { Stop-Removal "it has uncommitted work (modified or untracked files):`n$($dirty -join "`n")" }
     if (Test-InUse $wt.Dir) { Stop-Removal "$($wt.Dir) is in use: stop the test server or close the terminal." }
 
-    git -C $main worktree remove $wt.Dir | Out-Host
+    git -C $main -c status.showUntrackedFiles=all worktree remove $wt.Dir | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "git worktree remove failed for $($wt.Dir)." }
     git -C $main branch --quiet -D $wt.Branch | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "git branch -D failed for $($wt.Branch)." }
-    $remote = git -C $main ls-remote --heads origin "refs/heads/$($wt.Branch)"
-    if ($LASTEXITCODE -ne 0) { throw "git ls-remote failed; check origin for $($wt.Branch) by hand." }
-    if ($remote) {
+    if ($hasRemote) {
         git -C $main push --quiet origin --delete $wt.Branch | Out-Host
         if ($LASTEXITCODE -ne 0) { throw "Deleting the remote branch $($wt.Branch) failed." }
     }
@@ -124,6 +135,8 @@ function Invoke-SelfTest {
         Invoke-Git $main config user.name self-test
         Invoke-Git $main config user.email self-test@example.invalid
         Invoke-Git $main remote add origin $origin
+        # Hides untracked files from a plain git status, as some users configure it.
+        Invoke-Git $main config status.showUntrackedFiles no
         Set-Content (Join-Path $main '.gitignore') "node_modules/`n.claude/worktrees/"
         Set-Content (Join-Path $main 'seed.txt') 'seed'
         Invoke-Git $main add .gitignore seed.txt
@@ -155,6 +168,16 @@ function Invoke-SelfTest {
         Set-Content (Join-Path $dir 'untracked.txt') 'work'
         $result = Invoke-ScriptUnderTest $main 'dirty'
         Assert-Case 'refuses a dirty worktree' ($result.Code -eq 1 -and $result.Text -match 'uncommitted work' -and (Test-Kept $main 'dirty' $dir)) $result
+
+        $dir = New-Case $main 'advanced'
+        Set-Content (Join-Path $dir 'advanced.txt') 'work'
+        Invoke-Git $dir add advanced.txt
+        Invoke-Git $dir commit --quiet -m work
+        Invoke-Git $dir push --quiet -u origin advanced
+        Invoke-Git $dir reset --quiet --hard HEAD~1
+        $result = Invoke-ScriptUnderTest $main 'advanced'
+        $kept = (Test-Kept $main 'advanced' $dir) -and (git -C $main ls-remote --heads origin refs/heads/advanced)
+        Assert-Case 'refuses when the remote branch has unmerged commits' ($result.Code -eq 1 -and $result.Text -match 'has commits not in' -and $kept) $result
 
         $dir = New-Case $main 'locked'
         $holder = Start-Process pwsh -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 120' -WorkingDirectory $dir -WindowStyle Hidden -PassThru
