@@ -12,7 +12,7 @@ import {
 } from '../uci/engine.ts';
 import type { SearchInfo } from '../uci/protocol.ts';
 import type { EngineSlots } from './engine-slots.ts';
-import { searchReport } from './search-report.ts';
+import { searchReport, withBestMoveFirst } from './search-report.ts';
 import { Throttle } from './throttle.ts';
 
 /** Per position, as on Lichess. */
@@ -42,12 +42,6 @@ type Final = { type: 'analysis' } & AnalysisUpdate & { done: true };
 /** One request's search: anything from a request no longer current is stale. */
 type Request = { ply: number; feed: Throttle<SearchInfo> };
 
-/** The board's arrow is the PV's first move, and an engine's PV need not lead with its best move. */
-function finalReport(fen: string, { info, bestMove }: SearchResult) {
-  const pv = info?.pv?.[0] === bestMove ? info.pv : [bestMove];
-  return searchReport(fen, { ...info, pv });
-}
-
 export class ReviewAnalysis {
   private readonly options: ReviewAnalysisOptions;
   /**
@@ -57,6 +51,8 @@ export class ReviewAnalysis {
   private readonly finals: Final[] = [];
   private engine?: UciEngine;
   private starting?: Promise<UciEngine | undefined>;
+  /** A stopped engine still exiting, whose slot a restart must wait for. */
+  private quitting?: Promise<unknown>;
   /** Bumped by `stop`, so that an engine still starting then quits once it is up. */
   private life = 0;
   private request?: Request;
@@ -75,8 +71,6 @@ export class ReviewAnalysis {
       this.options.send(known);
       return this.idle();
     }
-    if (!this.engine && !this.starting && !this.options.slots.take())
-      return this.options.refuseAtLimit();
     const { reportIntervalMs } = this.options;
     const fen = this.options.positions[ply]!;
     const feed = new Throttle<SearchInfo>((info) => {
@@ -95,12 +89,16 @@ export class ReviewAnalysis {
     const { engine, starting } = this;
     this.engine = undefined;
     this.starting = undefined;
-    await Promise.all([engine?.quit(), starting]);
+    const quitting = Promise.all([engine?.quit(), starting, this.quitting]);
+    this.quitting = quitting;
+    await quitting;
+    if (this.quitting === quitting) this.quitting = undefined;
   }
 
   /** Cancels the running search; its throttled lines are dropped, not flushed. */
   private supersede(): void {
-    this.request?.feed.cancel();
+    if (!this.request) return;
+    this.request.feed.cancel();
     this.request = undefined;
     void this.engine?.stop();
   }
@@ -118,7 +116,7 @@ export class ReviewAnalysis {
   }
 
   private async search(request: Request): Promise<void> {
-    const engine = await this.ready();
+    const engine = await this.ready(request);
     if (!engine || this.request !== request) return;
     const { ply, feed } = request;
     const { startFen, moves, positions } = this.options;
@@ -141,19 +139,32 @@ export class ReviewAnalysis {
     if (this.request !== request) return;
     this.request = undefined;
     const fen = positions[ply]!;
-    const final: Final = { type: 'analysis', ply, fen, info: finalReport(fen, result), done: true };
+    const info = searchReport(fen, withBestMoveFirst(result.info, result.bestMove));
+    const final: Final = { type: 'analysis', ply, fen, info, done: true };
     this.finals[ply] = final;
     this.options.send(final);
     this.idle();
   }
 
-  private ready(): Promise<UciEngine | undefined> {
-    if (this.engine) return Promise.resolve(this.engine);
-    this.starting ??= this.start();
+  /** The engine for `request`, started in a slot of its own if need be; undefined if none. */
+  private async ready(request: Request): Promise<UciEngine | undefined> {
+    await this.quitting;
+    if (this.request !== request) return undefined;
+    // One that exited while idle has freed its slot already.
+    if (this.engine && !this.engine.alive) this.engine = undefined;
+    if (this.engine) return this.engine;
+    if (!this.starting) {
+      if (!this.options.slots.take()) {
+        this.request = undefined;
+        this.options.refuseAtLimit();
+        return undefined;
+      }
+      this.starting = this.start();
+    }
     return this.starting;
   }
 
-  /** Starts the engine in a slot `analyse` has taken; undefined if it failed or was stopped. */
+  /** Starts the engine in a slot `ready` has taken; undefined if it failed or was stopped. */
   private async start(): Promise<UciEngine | undefined> {
     const { profile, slots, timeouts } = this.options;
     const life = this.life;

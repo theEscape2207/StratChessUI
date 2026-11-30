@@ -749,6 +749,26 @@ describe('review analysis', () => {
     expect(await analysisEngines(start)).toHaveLength(1);
   });
 
+  it("drops a superseded search's throttled lines rather than sending them", async () => {
+    // `legal` sends three lines at once, two of them held back by the throttle, then waits 8 s.
+    const analysis = { ...fakeAnalysisProfile(), args: fakeProfile('legal').args };
+    await build({ profiles: [fakeProfile('legal'), analysis] });
+    const { client } = await finishedGame();
+    client.send({ type: 'analyse', ply: 2 });
+    for (let msg = await client.next(); msg.type !== 'analysis'; msg = await client.next());
+    const before = client.seen.length;
+
+    client.send({ type: 'analyse', ply: 0 });
+    for (let msg = await client.next(); msg.type !== 'analysis'; msg = await client.next());
+    // Past the throttle's interval, so a line it held would have gone out.
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    const plies = client.seen
+      .slice(before)
+      .flatMap((msg) => (msg.type === 'analysis' ? [msg.ply] : []));
+    expect(plies.length).toBeGreaterThan(0);
+    expect(plies.every((ply) => ply === 0)).toBe(true);
+  });
+
   it('answers a ply searched before at once, from what it found', async () => {
     await build({ profiles: [fakeProfile('legal'), fakeAnalysisProfile()] });
     const start = vi.spyOn(UciEngine, 'start');
@@ -797,6 +817,34 @@ describe('review analysis', () => {
     expect(await other.next()).toMatchObject({ type: 'hello' });
     release(client);
     expect(await startOnceSlotFree(other, 1)).toMatchObject({ game: { phase: 'starting' } });
+  });
+
+  it('restarts after a stop in the slot the stopped engine frees', async () => {
+    await build({ engineLimit: 1, profiles: [fakeProfile('legal'), fakeAnalysisProfile()] });
+    const { client } = await finishedGame();
+    await analysedOnceSlotFree(client, 0, 1);
+    client.send({ type: 'analyse-stop' });
+    expect((await analysed(client, 1)).at(-1)).toMatchObject({ done: true });
+  });
+
+  it('restarts an engine that exited while idle, with no error', async () => {
+    await build({ profiles: [fakeProfile('legal'), fakeAnalysisProfile()] });
+    const start = vi.spyOn(UciEngine, 'start');
+    const { client } = await finishedGame();
+    await analysed(client, 0);
+    const [engine] = await analysisEngines(start);
+    engine!.kill();
+    await engineStopped(engine!);
+    expect((await analysed(client, 1)).at(-1)).toMatchObject({ done: true });
+  });
+
+  it('starts no analysis while its new game waits for the slot', async () => {
+    await build({ engineLimit: 1, profiles: [fakeProfile('legal'), fakeAnalysisProfile()] });
+    const { client } = await finishedGame();
+    await analysedOnceSlotFree(client, 0, 1);
+    client.send(NEW_GAME);
+    client.send({ type: 'analyse', ply: 1 });
+    expect(await untilGameOrError(client, 'starting')).toMatchObject({ type: 'game' });
   });
 
   it("frees its slot for the browser's own new game", async () => {

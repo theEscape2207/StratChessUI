@@ -37,7 +37,7 @@ import {
   type Level,
 } from './opponent.ts';
 import { ReviewAnalysis } from './review-analysis.ts';
-import { searchReport } from './search-report.ts';
+import { searchReport, withBestMoveFirst } from './search-report.ts';
 import { Throttle } from './throttle.ts';
 import { TranscriptFeed } from './transcript.ts';
 import {
@@ -164,6 +164,8 @@ export class GameSession {
   private readonly options: SessionOptions;
   /** The current game; an engine callback for any other game is stale and ignored. */
   private game?: Game;
+  /** A new game waits for the old one's analysis engine to exit, which nothing may restart. */
+  private replacing = false;
 
   constructor(options: SessionOptions) {
     this.options = options;
@@ -199,7 +201,10 @@ export class GameSession {
     // Its slot is this browser's to reuse, so it is freed first. Awaited only then: the game is
     // replaced at once otherwise, and a request after this one must find the new game.
     const review = this.game?.review;
-    if (review) await review.stop();
+    if (review) {
+      this.replacing = true;
+      await review.stop().finally(() => (this.replacing = false));
+    }
     // Decided before the engine starts: asked to move in a finished position, it would answer
     // a null move, or fail to start for nothing.
     const ended = outcome([start.fen]);
@@ -348,6 +353,7 @@ export class GameSession {
     const profile = this.options.profiles.find((p) => p.analysis);
     if (!profile) return this.error('no analysis engine on this server');
     if (ply > game.state.moves.length) return this.error(`no position after ${ply} moves`);
+    if (this.replacing) return;
     game.review ??= new ReviewAnalysis({
       profile,
       slots: this.options.slots,
@@ -564,9 +570,7 @@ export class GameSession {
     }
     const { info, bestMove } = result;
     if (!info?.score) return null;
-    // The feedback names the best move by the PV's first, and an engine's PV need not lead with it.
-    const pv = info.pv?.[0] === bestMove ? info.pv : [bestMove];
-    const report = searchReport(fen, { ...info, pv });
+    const report = searchReport(fen, withBestMoveFirst(info, bestMove));
     if (!report.score) return null;
     const second = secondBest(fen, info, result.second);
     return {
