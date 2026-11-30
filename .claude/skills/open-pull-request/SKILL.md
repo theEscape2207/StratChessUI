@@ -29,13 +29,15 @@ Done when the PR reads `MERGED`, `main` is pulled, and the branch and worktree a
 
 1. `gh pr view <n> --json state` reads `MERGED`. Anything else: stop and tell the owner, because
    deleting an open PR's head branch closes the PR.
-2. Remove the worktree under `.claude/worktrees/`:
-   - **This session entered it:** `ExitWorktree` with `action: "remove"`. It asks for
-     `discard_changes: true` because the branch has commits its starting point lacks; after step 1
-     nothing is lost. Do this first: a worktree-isolated session may not run git against the main
-     checkout.
-   - **Otherwise** (a later session): `git worktree remove .claude/worktrees/<name>` from the main
-     checkout.
-3. In the main checkout: `git switch main`, `git pull --ff-only`, and `git branch -d <branch>` if
-   it is still there. GitHub deletes the remote branch on merge; check for a leftover with
-   `git ls-remote --heads origin <branch>`.
+2. Get to the main checkout. Claude, if this session entered the worktree: `ExitWorktree` with
+   `action: "keep"` first, which returns its shell there; a worktree-isolated session may not run
+   git against the main checkout. Codex: work from the main checkout.
+3. `git switch main` and `git pull --ff-only`, so the main checkout has the current script.
+4. `pwsh -ExecutionPolicy Bypass -File scripts\remove-worktree.ps1 -Name <dir under .claude\worktrees>`,
+   or `-Path <absolute path from git worktree list>` for a worktree elsewhere. It removes the
+   worktree, its local branch and any leftover remote branch, or refuses with nothing changed:
+   branch or remote branch not merged into `origin/main`, uncommitted work, a git lock, or the
+   folder in use. In use means the owner may still be playing on that worktree's test server: tell
+   them, never stop it yourself. A git lock naming this session (`claude session <name>`) after
+   `ExitWorktree`: `git worktree unlock <path>` and run it again. Uncommitted work goes to the owner;
+   the script has no discard switch on purpose.
