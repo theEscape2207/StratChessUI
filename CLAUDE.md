@@ -50,9 +50,11 @@ change could fail; a docs-only change needs lint at most.
 
 ## Workflow
 
-- **Every task that changes files starts in a Claude-managed worktree**: `EnterWorktree` named
-  after the issue (`issue-23-handshake-timeout`), which branches fresh from `origin/main` into
-  `.claude/worktrees/<name>`; a session launched in one already has it. Then `npm ci`: a new worktree
+- **Every task that changes files starts in its own worktree**, named after the issue
+  (`issue-23-handshake-timeout`) and branched fresh from `origin/main` into
+  `.claude/worktrees/<name>`; a session launched in one already has it. Claude: `EnterWorktree`
+  with that name. Codex: from the main checkout, `git fetch origin`, then
+  `git worktree add -b codex/<name> .claude/worktrees/<name> origin/main`. Then `npm ci`: a new worktree
   has no `node_modules`, and Node falls back to the main checkout's root one, which lacks the
   workspace packages' own dependencies. PRs target `main`.
 - **One slice per session.** An issue split into PRs ends the session at each PR with a one-line

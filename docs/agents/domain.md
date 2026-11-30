@@ -8,8 +8,8 @@ This repo is single-context.
   architecture constraints. It is the decision record; there is no `docs/adr/`.
 - **`CONTEXT.md`** at the repo root, if it exists.
 
-If a file does not exist, proceed silently; `/domain-modeling` creates `CONTEXT.md` when a term
-actually gets resolved.
+If a file does not exist, proceed silently. Create `CONTEXT.md` only when a domain term gets
+resolved and needs a definition that `docs/Requirements.md` does not hold.
 
 ## Use the project's vocabulary
 
