@@ -37,8 +37,9 @@ function Get-Worktrees([string]$Checkout) {
 # git worktree remove would delete what it can and leave the rest behind.
 function Test-InUse([string]$Dir) {
     $probe = "$Dir.remove-probe"
+    if (Test-Path $probe) { Stop-Removal "$probe is in the way; move it back to $Dir or delete it." }
     try { [IO.Directory]::Move($Dir, $probe) } catch { return $true }
-    [IO.Directory]::Move($probe, $Dir)
+    try { [IO.Directory]::Move($probe, $Dir) } catch { throw "Rename $probe back to $Dir by hand: $_" }
     $false
 }
 
@@ -58,10 +59,11 @@ function Remove-Worktree {
         Stop-Removal 'the current directory is inside it; run this from the main checkout.'
     }
     if (-not $wt.Branch) { Stop-Removal 'it has no branch (detached HEAD).' }
+    if ($wt.Branch -eq 'main') { Stop-Removal 'it has main checked out.' }
 
     git -C $main fetch --quiet origin | Out-Host
     if ($LASTEXITCODE -ne 0) { Stop-Removal 'git fetch failed.' }
-    git -C $main merge-base --is-ancestor $wt.Branch origin/main | Out-Host
+    git -C $main merge-base --is-ancestor "refs/heads/$($wt.Branch)" origin/main | Out-Host
     if ($LASTEXITCODE -ne 0) { Stop-Removal "$($wt.Branch) is not merged into origin/main." }
     $dirty = @(git -C $wt.Dir status --porcelain)
     if ($LASTEXITCODE -ne 0) { Stop-Removal "git status failed in $($wt.Dir)." }
@@ -72,27 +74,31 @@ function Remove-Worktree {
     if ($LASTEXITCODE -ne 0) { throw "git worktree remove failed for $($wt.Dir)." }
     git -C $main branch --quiet -D $wt.Branch | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "git branch -D failed for $($wt.Branch)." }
-    if (git -C $main ls-remote --heads origin "refs/heads/$($wt.Branch)") {
+    $remote = git -C $main ls-remote --heads origin "refs/heads/$($wt.Branch)"
+    if ($LASTEXITCODE -ne 0) { throw "git ls-remote failed; check origin for $($wt.Branch) by hand." }
+    if ($remote) {
         git -C $main push --quiet origin --delete $wt.Branch | Out-Host
         if ($LASTEXITCODE -ne 0) { throw "Deleting the remote branch $($wt.Branch) failed." }
     }
     Write-Host "Removed $($wt.Dir) and branch $($wt.Branch)."
 }
 
-function Invoke-Git([string]$Dir) {
-    $out = git -C $Dir @args 2>&1
-    if ($LASTEXITCODE -ne 0) { throw "git $args failed in $($Dir): $out" }
+# No declared parameters, so a git flag such as -D cannot bind to one.
+function Invoke-Git {
+    $repo, $gitArgs = $args
+    $out = git -C $repo @gitArgs 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "git $gitArgs failed in $($repo): $out" }
 }
 
-function New-Case([string]$Root, [string]$Case) {
-    $dir = Join-Path $Root "main\.claude\worktrees\$Case"
-    Invoke-Git (Join-Path $Root 'main') worktree add --quiet -b $Case $dir
-    $dir
+function New-Case([string]$Checkout, [string]$Case) {
+    $caseDir = Join-Path $Checkout ".claude\worktrees\$Case"
+    Invoke-Git $Checkout worktree add --quiet -b $Case $caseDir
+    $caseDir
 }
 
-function Invoke-Removal([string]$Root, [string]$Case) {
-    Push-Location (Join-Path $Root 'main')
-    try { $text = & pwsh -NoProfile -File $PSCommandPath -Name $Case 2>&1 | Out-String } finally { Pop-Location }
+function Invoke-ScriptUnderTest([string]$Checkout, [string]$Case) {
+    Push-Location $Checkout
+    try { $text = & pwsh -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -Name $Case 2>&1 | Out-String } finally { Pop-Location }
     [pscustomobject]@{ Code = $LASTEXITCODE; Text = $text }
 }
 
@@ -102,8 +108,8 @@ function Assert-Case([string]$Label, [bool]$Ok, $Result) {
     $script:failures++
 }
 
-function Test-Kept([string]$Root, [string]$Case, [string]$Dir) {
-    (Test-Path (Join-Path $Dir 'seed.txt')) -and (git -C (Join-Path $Root 'main') branch --list $Case)
+function Test-Kept([string]$Checkout, [string]$Case, [string]$CaseDir) {
+    (Test-Path (Join-Path $CaseDir 'seed.txt')) -and (git -C $Checkout branch --list $Case)
 }
 
 function Invoke-SelfTest {
@@ -124,7 +130,7 @@ function Invoke-SelfTest {
         Invoke-Git $main commit --quiet -m init
         Invoke-Git $main push --quiet -u origin main
 
-        $dir = New-Case $root 'merged'
+        $dir = New-Case $main 'merged'
         Set-Content (Join-Path $dir 'work.txt') 'work'
         Invoke-Git $dir add work.txt
         Invoke-Git $dir commit --quiet -m work
@@ -133,28 +139,28 @@ function Invoke-SelfTest {
         Invoke-Git $main push --quiet origin main
         New-Item -ItemType Directory (Join-Path $dir 'node_modules\pkg') | Out-Null
         Set-Content (Join-Path $dir 'node_modules\pkg\index.js') 'ignored'
-        $result = Invoke-Removal $root 'merged'
+        $result = Invoke-ScriptUnderTest $main 'merged'
         $gone = -not (Test-Path $dir) -and -not (git -C $main branch --list merged) -and
             -not (git -C $main ls-remote --heads origin refs/heads/merged)
         Assert-Case 'removes a merged worktree, its branch and the remote branch' ($result.Code -eq 0 -and $gone) $result
 
-        $dir = New-Case $root 'unmerged'
+        $dir = New-Case $main 'unmerged'
         Set-Content (Join-Path $dir 'unmerged.txt') 'work'
         Invoke-Git $dir add unmerged.txt
         Invoke-Git $dir commit --quiet -m work
-        $result = Invoke-Removal $root 'unmerged'
-        Assert-Case 'refuses an unmerged worktree' ($result.Code -eq 1 -and $result.Text -match 'not merged' -and (Test-Kept $root 'unmerged' $dir)) $result
+        $result = Invoke-ScriptUnderTest $main 'unmerged'
+        Assert-Case 'refuses an unmerged worktree' ($result.Code -eq 1 -and $result.Text -match 'not merged' -and (Test-Kept $main 'unmerged' $dir)) $result
 
-        $dir = New-Case $root 'dirty'
+        $dir = New-Case $main 'dirty'
         Set-Content (Join-Path $dir 'untracked.txt') 'work'
-        $result = Invoke-Removal $root 'dirty'
-        Assert-Case 'refuses a dirty worktree' ($result.Code -eq 1 -and $result.Text -match 'uncommitted work' -and (Test-Kept $root 'dirty' $dir)) $result
+        $result = Invoke-ScriptUnderTest $main 'dirty'
+        Assert-Case 'refuses a dirty worktree' ($result.Code -eq 1 -and $result.Text -match 'uncommitted work' -and (Test-Kept $main 'dirty' $dir)) $result
 
-        $dir = New-Case $root 'locked'
+        $dir = New-Case $main 'locked'
         $holder = Start-Process pwsh -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 120' -WorkingDirectory $dir -WindowStyle Hidden -PassThru
-        try { $result = Invoke-Removal $root 'locked' } finally { Stop-Process $holder; $holder.WaitForExit() }
+        try { $result = Invoke-ScriptUnderTest $main 'locked' } finally { Stop-Process $holder; $holder.WaitForExit() }
         $registered = @(Get-Worktrees $main | Where-Object Dir -eq (Get-FullPath $dir)).Count -eq 1
-        Assert-Case 'refuses a locked worktree with nothing changed' ($result.Code -eq 1 -and $result.Text -match 'in use' -and $registered -and (Test-Kept $root 'locked' $dir)) $result
+        Assert-Case 'refuses a locked worktree with nothing changed' ($result.Code -eq 1 -and $result.Text -match 'in use' -and $registered -and (Test-Kept $main 'locked' $dir)) $result
     } finally {
         Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue
     }

@@ -31,7 +31,7 @@ Done when the PR reads `MERGED`, `main` is pulled, and the branch and worktree a
    deleting an open PR's head branch closes the PR.
 2. Get to the main checkout. Claude, if this session entered the worktree: `ExitWorktree` with
    `action: "keep"` first, which returns its shell there; a worktree-isolated session may not run
-   git against the main checkout.
+   git against the main checkout. Codex: run the next step from the main checkout.
 3. From the main checkout:
    `pwsh -ExecutionPolicy Bypass -File scripts\remove-worktree.ps1 -Name <dir under .claude\worktrees>`.
    It removes the worktree, its local branch and any leftover remote branch, or refuses with nothing
