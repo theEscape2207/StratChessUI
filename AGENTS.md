@@ -9,10 +9,10 @@ also gives the route without one.
 Project skills live in `.claude/skills/<name>/SKILL.md`; `.agents/skills/` holds adapters that
 point there.
 
-- **Finishing or pushing a branch, opening or updating a PR, answering its review, or cleaning up
-  after a merge:** `open-pull-request`.
-- **Reviewing an issue, design or PR another agent wrote, or answering such a review:**
-  `cross-agent-review`.
+- **Finishing or pushing a branch, opening or updating a PR, or cleaning up after a merge:**
+  `open-pull-request`.
+- **Reviewing an issue, design or PR another agent wrote, or answering the review of your own:**
+  `cross-agent-review`; the fixes then reach the PR through `open-pull-request`.
 - **Any other skill `CLAUDE.md` names** (`triage-issue`, `write-powershell`): read it from
   `.claude/skills/`.
 
