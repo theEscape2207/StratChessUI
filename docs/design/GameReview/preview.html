@@ -105,6 +105,7 @@
 
   .q.blunder { background: var(--q-blunder); color: var(--on-accent); }
   .ic:disabled { opacity: .45; }
+  .ic[aria-pressed="true"] { color: var(--accent); background: var(--panel-raised); }
 </style></head>
 <body>
 <div class="screen">
@@ -153,6 +154,7 @@
       <button class="ic" aria-label="Previous move"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
       <button class="ic" aria-label="Next move"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
       <button class="ic" aria-label="Last move"><svg viewBox="0 0 24 24"><path d="M18 6v12M6 6l6 6-6 6"/></svg></button>
+      <button class="ic" aria-label="Analyse" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg></button>
       <span class="sp"></span>
       <button class="ic" aria-label="Copy FEN"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg></button>
       <button class="ic" aria-label="Copy PGN"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h6M9 16h6"/></svg></button>

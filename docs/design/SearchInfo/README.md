@@ -4,7 +4,8 @@ The engine's latest search line: depth, score, nodes and speed, then the princip
 
 **Use** at the top of the sidebar, under the title bar, in the technical view (milestone 2). It
 appears with the engine's first search line and stays until the engine starts on another position,
-so the last search is still readable on your move. The Play view (milestone 3) hides it.
+so the last search is still readable on your move. The Play view (milestone 3) hides it. In
+GameReview with Analyse on, it shows the live search of the position on the board instead.
 
 **The consumer supplies** the position searched (FEN, for move numbers) and the engine's latest
 `info` line: depth, seldepth, score (from white's side), bound, nodes, nps and the PV in SAN. Any

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import {
   appendTranscript,
@@ -9,12 +9,14 @@ import {
   gamePgn,
   materialBalance,
   START_FEN,
+  type AnalysisUpdate,
   type EngineChoice,
   type GameState,
   type Score,
   type SearchUpdate,
   type TranscriptLine,
 } from '@stratchess-ui/shared';
+import { AnalyseButton } from './AnalyseButton.tsx';
 import { Board } from './Board.tsx';
 import { CopyTools } from './CopyTools.tsx';
 import { EvalBar } from './EvalBar.tsx';
@@ -37,6 +39,8 @@ import {
   bestMoveInstead,
   boardAt,
   gamePositions,
+  liveBestMove,
+  liveLine,
   moveScores,
   reviewEval,
   verdictTally,
@@ -56,6 +60,7 @@ import { boardVerdict, plyVerdict } from './verdicts.ts';
 const TOKEN_KEY = 'pairing-token';
 const MORE_OPEN_KEY = 'more-open';
 const SEARCH_LINE_KEY = 'search-line';
+const REVIEW_ANALYSIS_KEY = 'review-analysis';
 
 const LINK_STATUS: Record<Exclude<Link, 'connected'>, string> = {
   connecting: 'connecting',
@@ -171,6 +176,8 @@ function playerStrips(game: GameState | undefined) {
 
 function Game({ token, onUnpaired }: { token: string; onUnpaired: () => void }) {
   const [engines, setEngines] = useState<EngineChoice[]>();
+  // The host has an engine for the live search of a finished game.
+  const [analysisHost, setAnalysisHost] = useState(false);
   const [game, setGame] = useState<GameState>();
   const [search, setSearch] = useState<SearchUpdate>();
   // Unlike the search, kept through the engine's turns until a new game.
@@ -193,6 +200,9 @@ function Game({ token, onUnpaired }: { token: string; onUnpaired: () => void }) 
   const [review, setReview] = useState<{ gameKey: string; step: number }>();
   const [moreOpen, setMoreOpen] = useStoredFlag(MORE_OPEN_KEY);
   const [searchLine, setSearchLine] = useStoredFlag(SEARCH_LINE_KEY);
+  const [analyseOn, setAnalyseOn] = useStoredFlag(REVIEW_ANALYSIS_KEY);
+  // The live search's latest line in review, whichever position it is about.
+  const [analysis, setAnalysis] = useState<AnalysisUpdate>();
   const newGameButton = useRef<HTMLButtonElement>(null);
   const clearGame = () => {
     setGame(undefined);
@@ -204,12 +214,14 @@ function Game({ token, onUnpaired }: { token: string; onUnpaired: () => void }) 
     setHintSent(false);
     setResignAsked(false);
     setReview(undefined);
+    setAnalysis(undefined);
   };
   const { link, stalled, send, retry } = useGameSocket(
     token,
     (msg) => {
       if (msg.type === 'hello') {
         setEngines(msg.engines);
+        setAnalysisHost(msg.analysis === true);
         if (game && !msg.hasGame) {
           clearGame();
           setTranscript([]);
@@ -221,8 +233,12 @@ function Game({ token, onUnpaired }: { token: string; onUnpaired: () => void }) 
         setEvalScore((last) => nextEval(last, msg.info));
         return setSearch({ fen: msg.fen, info: msg.info });
       }
-      // Review does not show the live search.
-      if (msg.type === 'analysis') return;
+      if (msg.type === 'analysis') {
+        // The server has answered, so an earlier refusal no longer stands.
+        setNotice('');
+        const { ply, fen, info, done } = msg;
+        return setAnalysis({ ply, fen, info, ...(done && { done }) });
+      }
       if (msg.type === 'transcript') {
         const { lines, reset } = msg;
         return setTranscript((last) => appendTranscript(reset ? [] : last, lines));
@@ -297,14 +313,38 @@ function Game({ token, onUnpaired }: { token: string; onUnpaired: () => void }) 
     () => (game && over ? { scores: moveScores(game), tally: verdictTally(game) } : undefined),
     [game, over],
   );
-  const bestMove =
-    over && game && positions ? bestMoveInstead(game, positions, step - 1) : undefined;
+  const analysing = over && analyseOn && analysisHost;
+  const live = analysing ? liveLine(analysis, step, fen) : undefined;
+  // The live arrow is the best move from the position shown, the stored one the best instead of
+  // the move that led to it.
+  const bestMove = live
+    ? liveBestMove(live)
+    : over && game && positions
+      ? bestMoveInstead(game, positions, step - 1)
+      : undefined;
   const status = statusLine(link, game, gameOverOpen);
+
+  const requestAnalysis = useEffectEvent((ply: number) => {
+    if (link === 'connected') send({ type: 'analyse', ply });
+  });
+  // Each game message is a new object, and a connection's first follows the server's hello, so a
+  // reconnect asks again once the server has said it still has the game.
+  useEffect(() => {
+    if (analysing) requestAnalysis(step);
+  }, [analysing, step, game]);
+  const toggleAnalysis = (on: boolean) => {
+    setAnalyseOn(on);
+    if (!on && link === 'connected') send({ type: 'analyse-stop' });
+  };
 
   return (
     <main className="game">
       <EvalBar
-        score={over && game ? reviewEval(game, step - 1) : (game?.eval ?? evalScore)}
+        score={
+          over && game
+            ? (live?.info.score ?? reviewEval(game, step - 1))
+            : (game?.eval ?? evalScore)
+        }
         orientation={humanColor}
       />
       <div className="play">
@@ -363,6 +403,7 @@ function Game({ token, onUnpaired }: { token: string; onUnpaired: () => void }) 
       <aside className="sidebar" aria-label="Game">
         <h2 className="sidebar-title">{sidebarTitle(game)}</h2>
         {playing && search && searchLine && <SearchInfo fen={search.fen} info={search.info} />}
+        {live?.info.score && <SearchInfo fen={live.fen} info={live.info} />}
         {feedback && <MoveFeedback feedback={feedback} />}
         <MoveList
           startFen={game?.startFen ?? START_FEN}
@@ -374,6 +415,7 @@ function Game({ token, onUnpaired }: { token: string; onUnpaired: () => void }) 
         {over && (
           <div className="toolbar">
             <StepButtons step={step} last={last} onStep={setStep} />
+            {analysisHost && <AnalyseButton on={analyseOn} onToggle={toggleAnalysis} />}
             <span className="toolbar-gap" />
             <CopyTools fen={fen} pgn={pgn} />
           </div>

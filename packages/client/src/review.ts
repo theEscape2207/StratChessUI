@@ -1,6 +1,7 @@
 import {
   applyUciMove,
   sanToUci,
+  type AnalysisUpdate,
   type GameState,
   type Score,
   type Verdict,
@@ -67,6 +68,25 @@ export function bestMoveInstead(
   const san = game.feedback?.[ply]?.best?.pv[0];
   const fen = positions[ply];
   return san === undefined || fen === undefined ? undefined : sanToUci(fen, san);
+}
+
+/**
+ * The live search's latest line where it is about the board, `step` moves into the game showing
+ * `fen`; undefined while it is about another position, as just after a step, until the new
+ * search reports.
+ */
+export function liveLine(
+  line: AnalysisUpdate | undefined,
+  step: number,
+  fen: string,
+): AnalysisUpdate | undefined {
+  return line?.ply === step && line.fen === fen ? line : undefined;
+}
+
+/** A live line's best move in standard UCI, from the position it searched. */
+export function liveBestMove(line: AnalysisUpdate): string | undefined {
+  const san = line.info.pv?.[0];
+  return san === undefined ? undefined : sanToUci(line.fen, san);
 }
 
 export type Tally = Record<Verdict, number>;

@@ -105,6 +105,50 @@ test('steps back to a blunder, with its badge and feedback on a locked board', a
   await expectYourMove(page);
 });
 
+test('Analyse searches the position shown, and the browser keeps it on', async ({
+  page,
+  hasTouch,
+}) => {
+  await openSettled(page);
+  await newGameFromFen(page, MATE_IN_ONE, true);
+  await playAndAwaitReply(page, 'h2h3', hasTouch);
+  await page.getByRole('button', { name: 'Resign' }).click();
+  await page.getByRole('button', { name: 'Resign' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Review game' }).click();
+  const analyse = page.getByRole('button', { name: 'Analyse' });
+  const stats = page.getByTestId('search-stats');
+  await expect(analyse).toHaveAttribute('aria-pressed', 'false');
+  await expect(stats).toHaveCount(0);
+
+  await step(page, 'Previous move').click();
+  await expectFen(page, AFTER_H3);
+  await expect(board(page)).toHaveAttribute('data-best-move', 'b1a1');
+  await analyse.click();
+  await expect(analyse).toHaveAttribute('aria-pressed', 'true');
+  // The fake analysis engine answers at once, a depth 1 line led by the first legal move.
+  await expect(stats).toHaveText(/^depth 1/);
+  await expect(board(page)).toHaveAttribute('data-best-move', 'a2a1');
+
+  // Before the human's first move there is no stored score, but the live search has one.
+  await step(page, 'First move').click();
+  await expect(evalBar(page)).not.toHaveAttribute('aria-label', 'Evaluation not yet known');
+  await expect(board(page)).toHaveAttribute('data-best-move', 'b1a1');
+  // The engine's move has no stored best move either.
+  await step(page, 'Last move').click();
+  await expect(board(page)).toHaveAttribute('data-best-move', 'b1a1');
+
+  await analyse.click();
+  await expect(stats).toHaveCount(0);
+  await expect(board(page)).not.toHaveAttribute('data-best-move');
+  await step(page, 'First move').click();
+  await expect(evalBar(page)).toHaveAttribute('aria-label', 'Evaluation not yet known');
+
+  await analyse.click();
+  await page.reload();
+  await expect(analyse).toHaveAttribute('aria-pressed', 'true');
+  await expect(stats).toHaveText(/^depth 1/);
+});
+
 test('the move list keeps the selected move in view, and the page stays put', async ({ page }) => {
   const server = await scriptedServer(page);
   // Knights out and back, fifteen times: more rows than the list has room for.
@@ -158,6 +202,8 @@ test("review shows every verdict, and the strips' captures follow the board", as
   await expect(captures.getByRole('img')).toHaveCount(1);
   // Every verdict shows in review, best and great too.
   await expect(page.getByTestId('moves').getByTestId('quality-badge')).toHaveCount(2);
+  // This host has no analysis engine.
+  await expect(page.getByRole('button', { name: 'Analyse' })).toHaveCount(0);
   await expect(tallyRow(sidebar(page), 'Best')).toHaveText(/Best1$/);
   await expect(tallyRow(sidebar(page), 'Great')).toHaveText(/Great1$/);
 
