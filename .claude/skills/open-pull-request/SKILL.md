@@ -7,10 +7,11 @@ description: Review, open and land a PR on this repo, then clean up after the ow
 
 ## 1. Review
 
-A PR that changes code gets skill `code-review` (`mattpocock-skills:code-review`) first: fixed
-point `origin/main`, the issue as spec, CLAUDE.md's Code section as standards. Size it to the
-risk; a trivial fix can be reviewed inline. Every finding is fixed, or rejected with its reason in
-the PR body. A docs-only change needs lint and no review.
+A PR that changes code gets skill `code-review` first, the vendored copy in
+`.claude/skills/code-review/` rather than a plugin's: fixed point `origin/main`, the issue as spec,
+CLAUDE.md's Code section as standards. Size it to the risk; a trivial fix can be reviewed inline.
+Every finding is fixed, or rejected with its reason in the PR body. A docs-only change needs lint
+and no review.
 
 ## 2. Open
 

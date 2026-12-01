@@ -6,3 +6,4 @@ package-lock.json
 LICENSE
 packages/client/tokens.json
 docs/design/*/
+.claude/skills/code-review/
