@@ -29,8 +29,8 @@ separate open-source repository, and has no commercial goal.
   a reconnect, are backlog.
 - **Priority:** human vs engine, then analysis/statistics, then engine vs engine (single
   configurable games, including Stockfish; batches later).
-- **Clocks and difficulty:** human untimed; StratChess limited by depth or time, or playing a level
-  of the beginner opponent. Neither is ever presented as Elo.
+- **Clocks and difficulty:** human untimed; StratChess limited by depth or time, playing a level of
+  the beginner opponent, or at a reduced strength the host sets. None is ever presented as Elo.
 - **Statistics:** standard UCI output first, StratChess-specific statistics later.
 - **Playing aids:** legal moves enforced from M1; legal-move highlighting in M2; takebacks and hints
   in M3. A takeback returns to the human's previous turn, not one ply (#69).
@@ -65,6 +65,7 @@ which each browser remembers open or closed (#76). No separate view, no configur
 | UCI transcript      | Read-only                                                                                                               | Typed commands could desync the controller, which owns `position`/`go`/`stop`, and each would need the CR/LF guard and an allowlist                                              |
 | Remote access       | Cloudflare Tunnel to localhost, behind an Access email allow-list                                                       | No inbound port and nothing installed on a phone. Costs the domain's renewal; the Zero Trust Free plan needs a payment card on file. Tailscale is the fallback (#99, 2026-11-14) |
 | Beginner opponent   | The server scores every legal move with `go depth 1`, then chooses one by level                                         | Stock limits punish every blunder, even at `depth 1`. Plain UCI needs no engine change, and a level is a data change. Calibrated for StratChess only (#94, 2026-11-04)           |
+| Reduced strength    | A profile's `elo` plays the opponent's own moves at that `UCI_Elo`, within 3 s; nothing else is limited                 | Fills the gap from level 5 (about 1100) to full strength on a measured scale. Limited, the engine reports its weakened pick as best (#160, 2026-12-07)                           |
 | Move verdicts       | The game's own engine searches before and after each human move; off unless asked, and the form asks unless told not to | The opponent's search is too weak to judge; a second process takes a slot and a Hash. Win chance given up decides: raw pawns fault a pawn lost in a won game (#91, 2026-11-16)   |
 | Win-chance curve    | Lichess's curve, its steepness rescaled to StratChess's centipawns (0.00709); Lichess's thresholds                      | StratChess at depth 10 scores about half what Stockfish 19 does at depth 18, so Lichess's curve would understate every drop. Noise stays under the thresholds (#114, 2026-11-29) |
 | Great move          | The engine's best move when the second-best gives up 10 points or more, both from a MultiPV 2 position search           | Both scores come from one search, as a second search's noise would decide it. A rank-2 move takes its score from there too, so the two verdicts agree (#120, 2026-11-23)         |

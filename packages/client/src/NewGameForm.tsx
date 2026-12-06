@@ -65,6 +65,7 @@ export function useNewGameSettings(
   const hasLevels = (id: string) => engines.find((engine) => engine.id === id)?.levels === true;
   const engineId = engines.find((engine) => engine.id === engineChoice)?.id ?? engines[0]?.id ?? '';
   const levels = hasLevels(engineId);
+  const fixed = engines.find((engine) => engine.id === engineId)?.fixed === true;
   const kind = limitKind(kindChoice, levels);
   const value = valueChoice ?? LIMIT_DEFAULTS[kind];
   const range = RANGES[kind];
@@ -79,6 +80,7 @@ export function useNewGameSettings(
     humanColor,
     setHumanColor,
     engineId,
+    fixed,
     kind,
     kinds: (Object.keys(LIMIT_LABELS) as LimitKind[]).filter((k) => k !== 'level' || levels),
     range,
@@ -108,7 +110,7 @@ export function useNewGameSettings(
       const request = {
         humanColor,
         engineId,
-        ...strengthOf(kind, bounded),
+        ...(fixed ? { fixed } : strengthOf(kind, bounded)),
         ...(analysis && { analysis }),
       };
       if (!fen.trim()) return onStart(request);
@@ -138,7 +140,7 @@ type NewGameFormProps = {
  * shown as what they are, never as Elo.
  */
 export function NewGameForm({ settings, hidden, onCancel, submitRef }: NewGameFormProps) {
-  const { engines, humanColor, engineId, kind, range, value } = settings;
+  const { engines, humanColor, engineId, fixed, kind, range, value } = settings;
 
   if (engines.length === 0) {
     return (
@@ -174,26 +176,28 @@ export function NewGameForm({ settings, hidden, onCancel, submitRef }: NewGameFo
           ))}
         </select>
       </label>
-      <label>
-        {LIMIT_LABELS[kind]}
-        {kind === 'level' ? (
-          <select value={value} onChange={(e) => settings.setValue(Number(e.target.value))}>
-            {LEVELS.map((level) => (
-              <option key={level} value={level}>
-                {level}
-              </option>
-            ))}
-          </select>
-        ) : (
-          <input
-            type="number"
-            min={range.min}
-            max={range.max}
-            value={value}
-            onChange={(e) => settings.setValue(Number(e.target.value))}
-          />
-        )}
-      </label>
+      {!fixed && (
+        <label>
+          {LIMIT_LABELS[kind]}
+          {kind === 'level' ? (
+            <select value={value} onChange={(e) => settings.setValue(Number(e.target.value))}>
+              {LEVELS.map((level) => (
+                <option key={level} value={level}>
+                  {level}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <input
+              type="number"
+              min={range.min}
+              max={range.max}
+              value={value}
+              onChange={(e) => settings.setValue(Number(e.target.value))}
+            />
+          )}
+        </label>
+      )}
       <button type="submit" className="primary" ref={submitRef}>
         New game
       </button>
@@ -222,23 +226,25 @@ export function FeedbackField({ settings }: { settings: Settings }) {
 
 /** The limit's kind and an optional start position. */
 export function LimitAndStartFields({ settings }: { settings: Settings }) {
-  const { kind, kinds, fen, fenError } = settings;
+  const { fixed, kind, kinds, fen, fenError } = settings;
   return (
     <>
-      <label>
-        Limit
-        <select
-          form={FORM_ID}
-          value={kind}
-          onChange={(e) => settings.changeKind(e.target.value as LimitKind)}
-        >
-          {kinds.map((k) => (
-            <option key={k} value={k}>
-              {LIMIT_LABELS[k]}
-            </option>
-          ))}
-        </select>
-      </label>
+      {!fixed && (
+        <label>
+          Limit
+          <select
+            form={FORM_ID}
+            value={kind}
+            onChange={(e) => settings.changeKind(e.target.value as LimitKind)}
+          >
+            {kinds.map((k) => (
+              <option key={k} value={k}>
+                {LIMIT_LABELS[k]}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <label className="fen-field">
         Start position (FEN, empty for the standard one)
         <input

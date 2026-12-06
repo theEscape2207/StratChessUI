@@ -57,6 +57,29 @@ describe('engine profiles', () => {
     expect(() => parseProfiles({ engines: loose }, BASE)).toThrow('engines[0].analysis');
   });
 
+  it('keeps an elo, for no profile that plays levels or analyses', () => {
+    const parse = (fields: object) =>
+      parseProfiles({ engines: [{ id: 'x', executable: 'e', ...fields }] }, BASE)[0]!;
+    expect(parse({ elo: 1300 }).elo).toBe(1300);
+    expect(parse({})).not.toHaveProperty('elo');
+    for (const elo of [0, -1, 1300.5, '1300', true, null])
+      expect(() => parse({ elo })).toThrow('engines[0].elo: expected a positive integer');
+    for (const flag of ['levels', 'analysis'])
+      expect(() => parse({ elo: 1300, [flag]: true })).toThrow(
+        'engines[0]: a profile with elo cannot play levels or analyse',
+      );
+  });
+
+  it.each(['UCI_LimitStrength', 'uci_elo'])(
+    'rejects %s as an option, which would weaken verdicts and hints too',
+    (name) => {
+      const engines = [{ id: 'x', executable: 'e', options: { [name]: 1300 } }];
+      expect(() => parseProfiles({ engines }, BASE)).toThrow(
+        `engines[0].options.${name}: set "elo" instead`,
+      );
+    },
+  );
+
   it.each(['Threads', 'hAsH'])(
     'rejects invalid %s values with the profile field identified',
     (name) => {

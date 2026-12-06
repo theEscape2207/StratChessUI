@@ -25,9 +25,10 @@ export function stripChip(
   return { text: humanWon === (side === 'human') ? 'won' : 'lost', raised: false };
 }
 
-/** The engine's limit or level as what it is; never a rating. */
+/** The engine's limit or level as what it is; never a rating, so nothing for a fixed strength. */
 export function strengthLabel(strength: Strength): string {
   if ('level' in strength) return `level ${strength.level}`;
+  if ('fixed' in strength) return '';
   const { limit } = strength;
   return 'depth' in limit ? `depth ${limit.depth}` : `${limit.movetimeMs} ms`;
 }

@@ -17,6 +17,11 @@ export type EngineProfile = {
   levels: boolean;
   /** Runs the live search of finished games, and is offered for nothing else. At most one. */
   analysis: boolean;
+  /**
+   * Plays only at this `UCI_Elo`, which the engine's range bounds. The limit is on for the
+   * opponent's own searches alone, so verdicts and hints still search at full strength.
+   */
+  elo?: number;
 };
 
 /** Host-wide caps, applied whatever a profile asks for. */
@@ -76,6 +81,9 @@ function parseProfile(raw: unknown, where: string, baseDir: string): EngineProfi
     if (!['string', 'number', 'boolean'].includes(typeof value)) {
       throw new ProfileError(`${where}.options.${name}: expected a string, number or boolean`);
     }
+    // Set as options, they would weaken the searches behind verdicts and hints too.
+    if (STRENGTH_OPTIONS.includes(name.toLowerCase()))
+      throw new ProfileError(`${where}.options.${name}: set "elo" instead`);
   }
   for (const flag of ['levels', 'analysis']) {
     if (p[flag] !== undefined && typeof p[flag] !== 'boolean')
@@ -83,6 +91,7 @@ function parseProfile(raw: unknown, where: string, baseDir: string): EngineProfi
   }
   if (p.levels === true && p.analysis === true)
     throw new ProfileError(`${where}: an analysis profile cannot play levels`);
+  const elo = parseElo(p, where);
   const absolute = (path: string | undefined) =>
     path === undefined || isAbsolute(path) ? path : resolve(baseDir, path);
   return {
@@ -94,7 +103,20 @@ function parseProfile(raw: unknown, where: string, baseDir: string): EngineProfi
     options: capOptions(options as Record<string, OptionValue>, `${where}.options`),
     levels: p.levels === true,
     analysis: p.analysis === true,
+    ...(elo !== undefined && { elo }),
   };
+}
+
+const STRENGTH_OPTIONS = ['uci_limitstrength', 'uci_elo'];
+
+function parseElo(p: Record<string, unknown>, where: string): number | undefined {
+  const { elo } = p;
+  if (elo === undefined) return undefined;
+  if (!Number.isInteger(elo) || (elo as number) < 1)
+    throw new ProfileError(`${where}.elo: expected a positive integer`);
+  if (p.levels === true || p.analysis === true)
+    throw new ProfileError(`${where}: a profile with elo cannot play levels or analyse`);
+  return elo as number;
 }
 
 /** Clamps the options every engine shares to the host caps. */

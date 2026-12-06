@@ -46,6 +46,12 @@ A profile with `"levels": true` also plays the beginner opponent's levels, which
 StratChess only. Point it at the same release as the normal profile: adopting a release rechecks
 the levels (#94).
 
+A profile with `"elo"` plays only at that reduced strength: StratChess's `UCI_Elo` (907–2355,
+measured against Stockfish 19, not a human rating; level 5 plays about like 1100). It is on for the
+opponent's own moves alone, which take at most 3 seconds, so feedback and hints keep full strength.
+Set it with `elo`: the server refuses `UCI_LimitStrength` and `UCI_Elo` in `options`. The form
+offers no limit for it (#160).
+
 A profile with `"analysis": true` searches the positions of a finished game in review, 8 seconds
 each, and is not offered as an opponent; at most one profile may have it, and not with `levels`.
 Give it more Threads and Hash than the play profiles. Its engine starts with the first request,

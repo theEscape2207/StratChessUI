@@ -56,6 +56,8 @@ export type SearchRequest = {
   capMs?: number;
   /** The lines to rank, at most `maxMultiPv`; 1 unless given, whatever an earlier search asked. */
   multiPv?: number;
+  /** At the profile's `elo`, for the opponent's own move; full strength unless given. */
+  limitStrength?: true;
 };
 
 export type SearchResult = {
@@ -100,6 +102,8 @@ export class UciEngine {
   private active?: ActiveSearch;
   /** The MultiPV last sent, which outlives the search and `ucinewgame`; unknown until then. */
   private multiPv?: number;
+  /** The `UCI_LimitStrength` last sent, which outlives them too; unknown until then. */
+  private limitStrength?: boolean;
 
   private constructor(
     profile: EngineProfile,
@@ -236,11 +240,20 @@ export class UciEngine {
       this.checkOption(name, value);
       this.send(setOptionCommand(name, value));
     }
+    if (this.profile.elo !== undefined) this.setElo(this.profile.elo);
     await this.ready();
   }
 
+  /** Sets `UCI_Elo` once; each search then turns `UCI_LimitStrength` on or off. */
+  private setElo(elo: number): void {
+    if (this.optionNamed('UCI_LimitStrength')?.type !== 'check')
+      throw this.error('engine does not announce option UCI_LimitStrength');
+    this.checkOption('UCI_Elo', elo);
+    this.send(setOptionCommand(this.optionNamed('UCI_Elo')!.name, elo));
+  }
+
   private checkOption(name: string, value: string | number | boolean): void {
-    const option = this.options.find((o) => o.name.toLowerCase() === name.toLowerCase());
+    const option = this.optionNamed(name);
     if (!option) throw this.error(`engine does not announce option ${name}`);
     if (option.type === 'spin') {
       const n = Number(value);
@@ -272,12 +285,19 @@ export class UciEngine {
     const command = positionCommand(request.fen, request.moves ?? []);
     const go = goCommand(this.checkLimit(request.limit));
     const multiPv = this.checkMultiPv(request.multiPv ?? 1);
+    const limiting = request.limitStrength === true;
+    if (limiting && this.profile.elo === undefined)
+      throw new UciCommandError(`${this.profile.id} has no elo to limit its strength to`);
 
     // The `isready` below confirms the option along with the position.
     const option = this.multiPvOption();
     if (option && multiPv !== this.multiPv && this.maxMultiPv > 1) {
       this.send(setOptionCommand(option.name, multiPv));
       this.multiPv = multiPv;
+    }
+    if (this.profile.elo !== undefined && limiting !== this.limitStrength) {
+      this.send(setOptionCommand(this.optionNamed('UCI_LimitStrength')!.name, limiting));
+      this.limitStrength = limiting;
     }
     // StratChess only reports a bad FEN as an info string, so confirm the position before searching.
     this.send(command);
@@ -354,7 +374,12 @@ export class UciEngine {
   }
 
   private multiPvOption(): UciOption | undefined {
-    return this.options.find((o) => o.name.toLowerCase() === 'multipv');
+    return this.optionNamed('MultiPV');
+  }
+
+  /** UCI option names are case-insensitive. */
+  private optionNamed(name: string): UciOption | undefined {
+    return this.options.find((o) => o.name.toLowerCase() === name.toLowerCase());
   }
 
   private cancelActive(): void {

@@ -95,6 +95,18 @@ describe('gamePgn', () => {
     expect(tags({ limit: { movetimeMs: 1500 } })).not.toHaveProperty('Depth');
   });
 
+  it('names no strength for a fixed one', () => {
+    const fixed: PgnGame = {
+      startFen: START_FEN,
+      moves: [],
+      humanColor: 'white',
+      engineName: 'Club',
+      fixed: true,
+    };
+    const { headers } = replay(gamePgn(fixed, DATE));
+    for (const tag of ['Level', 'Depth', 'MoveTime']) expect(headers).not.toHaveProperty(tag);
+  });
+
   it('ends with the result once the game has one', () => {
     const moves = ['f2f3', 'e7e5', 'g2g4', 'd8h4'];
     const pgn = gamePgn(game({ moves, result: 'black' }), DATE);
