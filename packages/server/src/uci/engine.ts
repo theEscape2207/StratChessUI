@@ -248,6 +248,8 @@ export class UciEngine {
   private setElo(elo: number): void {
     if (this.optionNamed('UCI_LimitStrength')?.type !== 'check')
       throw this.error('engine does not announce option UCI_LimitStrength');
+    if (this.optionNamed('UCI_Elo')?.type !== 'spin')
+      throw this.error('engine does not announce option UCI_Elo as a spin');
     this.checkOption('UCI_Elo', elo);
     this.send(setOptionCommand(this.optionNamed('UCI_Elo')!.name, elo));
   }

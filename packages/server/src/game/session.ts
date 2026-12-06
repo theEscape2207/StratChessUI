@@ -135,7 +135,7 @@ const REPORT_INTERVAL_MS = 100;
 const RANKING_LIMIT = { depth: 1 };
 /**
  * A fixed strength's ceiling, near a move's share of the 60+0.6 clock its `UCI_Elo` was measured
- * at. Below about 2000 the engine stops at its own shallower depth long before.
+ * at. The weaker settings stop at their own shallower depth long before.
  */
 const FIXED_LIMIT = { movetimeMs: 3000 };
 /** The PV a best move shows with: one line in the sidebar. */
@@ -717,9 +717,7 @@ export class GameSession {
     const engine = game.engine!;
     const { startFen, moves } = game.state;
     const turnIsGone = () => this.turnIsGone(game, moves);
-    // The levels are calibrated on depth-1 scores, which a deeper search left in the hash changes.
-    if (game.searches.inHash && !(await this.clearHash(game, game.searches))) return;
-    if (turnIsGone()) return;
+    if (!(await this.clearAnalysisFromHash(game)) || turnIsGone()) return;
     const search = async (uci: string) => {
       const { info } = await engine.search({
         fen: startFen,
@@ -753,8 +751,9 @@ export class GameSession {
   }
 
   /**
-   * Clears what analysis left in the hash: a fixed strength's shallow search would read it and play
-   * above itself. False if the engine failed or the turn is gone.
+   * Clears what analysis left in the hash before the opponent's turn. A level is calibrated on
+   * depth-1 scores, which deeper results there change, and a fixed strength's shallow search would
+   * read them and play above itself. False if the engine failed or the turn is gone.
    */
   private async clearAnalysisFromHash(game: Game): Promise<boolean> {
     const { moves } = game.state;
