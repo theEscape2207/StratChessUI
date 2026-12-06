@@ -7,6 +7,6 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "chessops": "^0.15.1"
+    "chessops": "^0.15.2"
   }
 }
