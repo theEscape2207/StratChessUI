@@ -5,7 +5,7 @@
   "license": "GPL-3.0-or-later",
   "type": "module",
   "engines": {
-    "node": ">=24"
+    "node": ">=26"
   },
   "workspaces": [
     "packages/shared",
@@ -27,7 +27,7 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.65.2",
-    "@types/node": "^24.19.4",
+    "@types/node": "^26.6.11",
     "@types/ws": "^8.18.2",
     "eslint": "^10.16.0",
     "eslint-plugin-react-hooks": "^7.1.1",

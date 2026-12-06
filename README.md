@@ -16,7 +16,7 @@ engine work, the live search and the UCI transcript wait behind More.
 
 ## Quick start
 
-On the Windows machine that will serve it, with Node 24 and Git:
+On the Windows machine that will serve it, with Node 26 and Git:
 
 ```powershell
 git clone https://github.com/theEscape2207/StratChessUI
@@ -127,7 +127,7 @@ hostname at home too keeps one game.
 
 ## Develop
 
-Requires Node 24 (`.nvmrc`); the scripts in `scripts/` require PowerShell 7.6 (`pwsh`).
+Requires Node 26 (`.nvmrc`); the scripts in `scripts/` require PowerShell 7.6 (`pwsh`).
 
 ```sh
 npm run build && npm start   # http://<this-machine>:8080, reachable from the LAN
@@ -154,7 +154,7 @@ project skills live in `.claude/skills/`, with Codex adapters in `.agents/skills
 | `packages/server` | Fastify: owns the game, serves the built client, Host/Origin allowlists |
 | `packages/client` | React + Vite; Chessground board as a thin view                          |
 
-The server runs TypeScript directly on Node 24 (type stripping), so it has no build step. Write
+The server runs TypeScript directly on Node 26 (type stripping), so it has no build step. Write
 erasable TypeScript only (no `enum`, no parameter properties) and import with `.ts` extensions.
 
 ### Test a worktree from a phone
