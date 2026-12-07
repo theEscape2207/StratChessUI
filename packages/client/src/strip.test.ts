@@ -26,6 +26,7 @@ it('labels the limit by depth or move time, and a level by its number, never a r
   expect(strengthLabel({ limit: { depth: 8 } })).toBe('depth 8');
   expect(strengthLabel({ limit: { movetimeMs: 1000 } })).toBe('1000 ms');
   expect(strengthLabel({ level: 2 })).toBe('level 2');
+  expect(strengthLabel({ fixed: true })).toBe('');
 });
 
 it('orders captures cheapest first', () => {

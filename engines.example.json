@@ -9,6 +9,14 @@
       "levels": true
     },
     {
+      "id": "stratchess-club",
+      "name": "Club",
+      "executable": "engines/stratchess-0.10.0/StratChess-0.10.0-windows-x64.exe",
+      "cwd": "engines/stratchess-0.10.0",
+      "options": { "Threads": 1, "Hash": 64 },
+      "elo": 1300
+    },
+    {
       "id": "stratchess",
       "name": "Advanced",
       "executable": "engines/stratchess-0.10.0/StratChess-0.10.0-windows-x64.exe",

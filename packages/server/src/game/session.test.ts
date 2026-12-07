@@ -70,6 +70,8 @@ PROFILES.push(
     levels: true,
   })),
 );
+// A reduced-strength profile, with the verdict profiles' losses.
+PROFILES.push({ ...fakeProfile('scored', {}, [LOSS_ARG]), id: 'fixed', elo: 1300 });
 // A cold Node spawn of the fake can take well over 300 ms on a Windows CI runner.
 const TIMEOUTS = { handshakeMs: 2000, readyMs: 1000, stopGraceMs: 300 };
 
@@ -1431,6 +1433,71 @@ describe('GameSession', () => {
         session.move('e2e4');
         expect((await settled()).moves).toHaveLength(2);
         expect(sent(session, 'ucinewgame')).toBe(0);
+      });
+    });
+
+    describe('at a fixed strength', () => {
+      const fixed = (humanColor: NewGameRequest['humanColor'], analysis?: true) =>
+        ({
+          engineId: 'fixed',
+          humanColor,
+          fixed: true,
+          analysis,
+          fen: NO_OPENING,
+        }) as NewGameRequest;
+      const strengthAndSearches = (session: GameSession) =>
+        session
+          .takeTranscript()!
+          .filter((l) => l.dir === 'sent')
+          .map((l) => l.text)
+          .filter((t) => /^(go|ucinewgame|setoption name UCI_LimitStrength)/.test(t));
+
+      it('limits only its own searches, clearing what analysis left in the hash first', async () => {
+        const { session, settled } = open();
+        void session.newGame(fixed('black', true));
+        await settled();
+        session.move('e7e5');
+        expect((await settled()).verdicts).toEqual([null, 'excellent', null]);
+        // The searches of the human's next turn may follow.
+        expect(strengthAndSearches(session).slice(0, 8)).toEqual([
+          'setoption name UCI_LimitStrength value true',
+          'go movetime 3000',
+          'setoption name UCI_LimitStrength value false',
+          'go depth 10',
+          'go depth 9',
+          'ucinewgame',
+          'setoption name UCI_LimitStrength value true',
+          'go movetime 3000',
+        ]);
+      });
+
+      it('hints at full strength', async () => {
+        const { session, settled } = open();
+        void session.newGame(fixed('black'));
+        await settled();
+        session.hint();
+        expect((await settled()).hint).toBeDefined();
+        expect(strengthAndSearches(session)).toEqual([
+          'setoption name UCI_LimitStrength value true',
+          'go movetime 3000',
+          'setoption name UCI_LimitStrength value false',
+          `go depth ${ANALYSIS.depth}`,
+        ]);
+      });
+
+      it('is refused a limit, and a profile without an elo is refused it', async () => {
+        const { session, next } = open();
+        void session.newGame(game('fixed', 'white'));
+        expect(await next()).toEqual({
+          type: 'error',
+          reason: expect.stringMatching(/ plays only at its own strength$/),
+        });
+        void session.newGame({ ...fixed('white'), engineId: 'judged' });
+        expect(await next()).toEqual({
+          type: 'error',
+          reason: expect.stringMatching(/ has no fixed strength$/),
+        });
+        expect(session.state).toBeUndefined();
       });
     });
 

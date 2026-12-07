@@ -16,8 +16,11 @@ export const LIMIT_RANGES = {
  */
 export const LEVEL_RANGE = { min: 1, max: 5 };
 
-/** A plain search with a limit, or a level of the beginner opponent; never both or neither. */
-export type Strength = { limit: SearchLimit } | { level: number };
+/**
+ * A plain search with a limit, a level of the beginner opponent, or `fixed`: the strength the host
+ * set on a reduced-strength profile, which is never shown. Exactly one of them.
+ */
+export type Strength = { limit: SearchLimit } | { level: number } | { fixed: true };
 
 /** A FEN is about 90 characters at most; anything far longer is not one. */
 export const MAX_FEN_LENGTH = 128;
@@ -47,8 +50,11 @@ export type ClientMessage =
   /** Ends the live search and frees its engine. */
   | { type: 'analyse-stop' };
 
-/** `levels`: the profile plays the beginner opponent's levels as well as limits. */
-export type EngineChoice = { id: string; name: string; levels?: true };
+/**
+ * `levels`: the profile plays the beginner opponent's levels as well as limits. `fixed`: it plays
+ * only at its own reduced strength, with no limit or level to choose.
+ */
+export type EngineChoice = { id: string; name: string; levels?: true; fixed?: true };
 
 export type GamePhase = 'starting' | 'human' | 'thinking' | 'over';
 
@@ -249,7 +255,9 @@ const inRange = (n: unknown, range: { min: number; max: number }): n is number =
   Number.isInteger(n) && (n as number) >= range.min && (n as number) <= range.max;
 
 function parseStrength(msg: Record<string, unknown>): Strength | undefined {
-  if (msg.limit !== undefined && msg.level !== undefined) return undefined;
+  const given = [msg.limit, msg.level, msg.fixed].filter((v) => v !== undefined).length;
+  if (given > 1) return undefined;
+  if (msg.fixed !== undefined) return msg.fixed === true ? { fixed: true } : undefined;
   if (msg.level !== undefined)
     return inRange(msg.level, LEVEL_RANGE) ? { level: msg.level } : undefined;
   const limit = parseLimit(msg.limit);

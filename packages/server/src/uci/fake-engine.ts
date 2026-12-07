@@ -17,6 +17,8 @@
 // With `--loss=<uci>:<cp>[,...]`, the scored modes score a position that move led to as so much
 // better for the side to move: the move lost that much.
 // With `--hash-max=<MiB>`, advertises a different Hash upper bound.
+// It announces UCI_LimitStrength and UCI_Elo, unless given `--no-limit-strength`, and plays the same
+// either way.
 // It announces MultiPV, unless given `--no-multipv`. At MultiPV above 1 the scored modes rank the
 // legal moves in order, the first as rank 1, each later one scored as a search after it would be.
 import { createInterface } from 'node:readline';
@@ -44,6 +46,7 @@ const losses = new Map(
 );
 const scored = mode === 'scored' || mode === 'scoreless';
 const noMultiPv = process.argv.includes('--no-multipv');
+const noLimitStrength = process.argv.includes('--no-limit-strength');
 
 const HANDSHAKE = [
   'id name StratChess',
@@ -53,6 +56,12 @@ const HANDSHAKE = [
   'option name SingularExtensions type check default true',
   'option name Contempt type spin default 0 min 0 max 100',
   ...(noMultiPv ? [] : ['option name MultiPV type spin default 1 min 1 max 218']),
+  ...(noLimitStrength
+    ? []
+    : [
+        'option name UCI_LimitStrength type check default false',
+        'option name UCI_Elo type spin default 907 min 907 max 2355',
+      ]),
 ];
 
 const SEARCH = [

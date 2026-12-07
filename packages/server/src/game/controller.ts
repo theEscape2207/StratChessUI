@@ -58,7 +58,12 @@ export class Controller {
     const { profiles } = this.options;
     const engines = profiles
       .filter((p) => !p.analysis)
-      .map(({ id, name, levels }) => (levels ? { id, name, levels: true as const } : { id, name }));
+      .map(({ id, name, levels, elo }) => ({
+        id,
+        name,
+        ...(levels && { levels: true as const }),
+        ...(elo !== undefined && { fixed: true as const }),
+      }));
     const game = browser.session.state;
     const hasGame = game !== undefined;
     const analysis = profiles.some((p) => p.analysis) && { analysis: true as const };

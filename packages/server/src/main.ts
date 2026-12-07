@@ -17,13 +17,15 @@ const pairingsFile = join(hostDir(), 'pairings.json');
 
 /**
  * `FAKE_ENGINE=<mode>` serves only test engines, for Playwright: the fake in that mode, then one
- * that plays levels, second so that it is never the form's default, and one for analysis.
+ * that plays levels, second so that it is never the form's default, one at a fixed strength, and
+ * one for analysis.
  */
 function profiles(): EngineProfile[] {
   if (process.env.FAKE_ENGINE)
     return [
       fakeProfile(process.env.FAKE_ENGINE),
       { ...fakeProfile('scored'), id: 'fake-play', name: 'StratChess (fake play)', levels: true },
+      { ...fakeProfile('scored'), id: 'fake-fixed', name: 'StratChess (fake fixed)', elo: 1300 },
       fakeAnalysisProfile(),
     ];
   if (!existsSync(enginesFile)) {

@@ -43,9 +43,8 @@ export function gamePgn(game: PgnGame, date: Date): string {
     headers.set('SetUp', '1');
     headers.set('FEN', game.startFen);
   }
-  if ('level' in game) headers.set('Level', String(game.level));
-  else if ('depth' in game.limit) headers.set('Depth', String(game.limit.depth));
-  else headers.set('MoveTime', String(game.limit.movetimeMs));
+  const tag = strengthTag(game);
+  if (tag) headers.set(...tag);
 
   const moves = new Node<PgnNodeData>();
   extend(
@@ -56,6 +55,14 @@ export function gamePgn(game: PgnGame, date: Date): string {
     }),
   );
   return makePgn({ headers, moves });
+}
+
+/** A fixed strength has no tag: the profile's name is all the app ever shows of it. */
+function strengthTag(strength: Strength): [string, string] | undefined {
+  if ('level' in strength) return ['Level', String(strength.level)];
+  if ('fixed' in strength) return undefined;
+  const { limit } = strength;
+  return 'depth' in limit ? ['Depth', String(limit.depth)] : ['MoveTime', String(limit.movetimeMs)];
 }
 
 /** PGN's date form, YYYY.MM.DD, in local time. */

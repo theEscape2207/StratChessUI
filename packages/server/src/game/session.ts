@@ -133,10 +133,21 @@ const TRANSCRIPT_TAIL = 20;
 const REPORT_INTERVAL_MS = 100;
 /** Deep enough to see a hanging piece or a mate in one, through quiescence at the horizon. */
 const RANKING_LIMIT = { depth: 1 };
+/**
+ * A fixed strength's ceiling, near a move's share of the 60+0.6 clock its `UCI_Elo` was measured
+ * at. The weaker settings stop at their own shallower depth long before.
+ */
+const FIXED_LIMIT = { movetimeMs: 3000 };
 /** The PV a best move shows with: one line in the sidebar. */
 const FEEDBACK_PV_PLIES = 8;
 /** Per game rather than per turn: a beginner who needs one every turn wants an easier level. */
 export const HINTS_PER_GAME = 3;
+
+function strengthOf(request: NewGameRequest): Strength {
+  if ('level' in request) return { level: request.level };
+  if ('fixed' in request) return { fixed: true };
+  return { limit: request.limit };
+}
 
 /**
  * Rank 2 of a search of `fen`, if its score can stand beside rank 1's: exact, and from the same
@@ -191,10 +202,14 @@ export class GameSession {
   async newGame(request: NewGameRequest): Promise<void> {
     const profile = this.options.profiles.find((p) => p.id === request.engineId && !p.analysis);
     if (!profile) return this.error(`unknown engine: ${request.engineId}`);
-    const strength: Strength =
-      'level' in request ? { level: request.level } : { limit: request.limit };
+    const strength = strengthOf(request);
     if ('level' in strength && !profile.levels)
       return this.error(`${profile.name} does not play levels`);
+    if ('fixed' in strength !== (profile.elo !== undefined)) {
+      const why =
+        profile.elo === undefined ? 'has no fixed strength' : 'plays only at its own strength';
+      return this.error(`${profile.name} ${why}`);
+    }
     const start = parseStartFen(request.fen ?? START_FEN);
     if (!start.ok) return this.error(start.reason);
     const { slots } = this.options;
@@ -664,6 +679,7 @@ export class GameSession {
     if (game.state.analysis && !(await this.judgeLastMove(game, game.searches))) return;
     const { state } = game;
     if ('level' in state) return this.levelMove(game, levelOf(state.level));
+    if ('fixed' in state && !(await this.clearAnalysisFromHash(game))) return;
     const fen = state.fen;
     const feed = new Throttle<SearchInfo>(
       (info) => this.report(game, fen, info),
@@ -673,7 +689,9 @@ export class GameSession {
     try {
       // The whole game rather than the position alone, so the engine can see repetitions.
       ({ bestMove } = await game.engine!.search(
-        { fen: state.startFen, moves: state.moves, limit: state.limit },
+        'fixed' in state
+          ? { fen: state.startFen, moves: state.moves, limit: FIXED_LIMIT, limitStrength: true }
+          : { fen: state.startFen, moves: state.moves, limit: state.limit },
         (info) => {
           // A line without a score (a future currmove line) would blank the display.
           if (info.score) feed.push(info);
@@ -699,9 +717,7 @@ export class GameSession {
     const engine = game.engine!;
     const { startFen, moves } = game.state;
     const turnIsGone = () => this.turnIsGone(game, moves);
-    // The levels are calibrated on depth-1 scores, which a deeper search left in the hash changes.
-    if (game.searches.inHash && !(await this.clearHash(game, game.searches))) return;
-    if (turnIsGone()) return;
+    if (!(await this.clearAnalysisFromHash(game)) || turnIsGone()) return;
     const search = async (uci: string) => {
       const { info } = await engine.search({
         fen: startFen,
@@ -732,6 +748,17 @@ export class GameSession {
     const white = turn(game.state.fen) === 'white';
     game.state = { ...game.state, eval: score && (white ? score : negated(score)) };
     this.playEngineMove(game, uci);
+  }
+
+  /**
+   * Clears what analysis left in the hash before the opponent's turn. A level is calibrated on
+   * depth-1 scores, which deeper results there change, and a fixed strength's shallow search would
+   * read them and play above itself. False if the engine failed or the turn is gone.
+   */
+  private async clearAnalysisFromHash(game: Game): Promise<boolean> {
+    const { moves } = game.state;
+    if (!game.searches.inHash) return true;
+    return (await this.clearHash(game, game.searches)) && !this.turnIsGone(game, moves);
   }
 
   /** False if the engine failed, which ends the game. */

@@ -45,6 +45,22 @@ describe('protocol', () => {
     expect(request({})).toBeUndefined();
   });
 
+  it('accepts a fixed strength alone instead of a limit or level', () => {
+    const request = (fields: object) =>
+      parseClientMessage(
+        JSON.stringify({ type: 'new-game', humanColor: 'white', engineId: 'x', ...fields }),
+      );
+    expect(request({ fixed: true })).toEqual({
+      type: 'new-game',
+      humanColor: 'white',
+      engineId: 'x',
+      fixed: true,
+    });
+    for (const fixed of [false, 'true', 1, null]) expect(request({ fixed })).toBeUndefined();
+    expect(request({ fixed: true, limit: { depth: 1 } })).toBeUndefined();
+    expect(request({ fixed: true, level: 2 })).toBeUndefined();
+  });
+
   it('passes a start FEN on for the server to check, refusing one far too long to be a FEN', () => {
     const request = (fen: unknown) =>
       parseClientMessage(

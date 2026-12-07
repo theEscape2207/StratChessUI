@@ -114,6 +114,50 @@ describe('UciEngine', () => {
     );
   });
 
+  describe('at a fixed strength', () => {
+    const fixed = (elo: number, args: string[] = []) => ({ ...profile('normal', {}, args), elo });
+    const strengthSent = () =>
+      engine!.transcript().filter((line) => line.startsWith('> setoption name UCI_'));
+
+    it('sets UCI_Elo once, and turns the limit on only for the searches that ask', async () => {
+      engine = await UciEngine.start(fixed(1300), FAST);
+      expect(strengthSent()).toEqual(['> setoption name UCI_Elo value 1300']);
+      await engine.search({ fen: START_FEN, limit: { depth: 1 }, limitStrength: true });
+      await engine.search({ fen: START_FEN, limit: { depth: 1 }, limitStrength: true });
+      await engine.search({ fen: START_FEN, limit: { depth: 1 } });
+      await engine.search({ fen: START_FEN, limit: { depth: 1 } });
+      expect(strengthSent()).toEqual([
+        '> setoption name UCI_Elo value 1300',
+        '> setoption name UCI_LimitStrength value true',
+        '> setoption name UCI_LimitStrength value false',
+      ]);
+    });
+
+    it('turns the limit off for the first search, whatever the engine started with', async () => {
+      engine = await UciEngine.start(fixed(1300), FAST);
+      await engine.search({ fen: START_FEN, limit: { depth: 1 } });
+      expect(strengthSent()).toContain('> setoption name UCI_LimitStrength value false');
+    });
+
+    it('refuses an elo outside the range the engine announces, or an engine without one', async () => {
+      await expect(UciEngine.start(fixed(800), FAST)).rejects.toThrow(
+        'option UCI_Elo=800 outside 907..2355',
+      );
+      await expect(UciEngine.start(fixed(1300, ['--no-limit-strength']), FAST)).rejects.toThrow(
+        'does not announce option UCI_LimitStrength',
+      );
+    });
+
+    it('never touches the strength of a profile without an elo, and refuses to limit it', async () => {
+      engine = await UciEngine.start(profile(), FAST);
+      await engine.search({ fen: START_FEN, limit: { depth: 1 } });
+      await expect(
+        engine.search({ fen: START_FEN, limit: { depth: 1 }, limitStrength: true }),
+      ).rejects.toBeInstanceOf(UciCommandError);
+      expect(strengthSent()).toEqual([]);
+    });
+  });
+
   it('searches and reports info lines and the best move', async () => {
     engine = await UciEngine.start(profile(), FAST);
     const depths: number[] = [];
