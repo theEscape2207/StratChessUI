@@ -3,9 +3,8 @@
 Status: requirements agreed 2026-10-25; Milestones 1, 2 and 3 done. Moved here from the engine
 repository (`theEscape2207/StratChess`, PR 915).
 
-**Next task:** not set. M3's real game (#74) asked mostly for feedback during and after a game,
-learning from move analysis: MoveFeedback (#92) and GameReview (#93). Engine issues below follow
-when a change needs them; they live in the engine repository.
+**Next task:** not set; the backlog is GitHub Issues. Engine issues below follow when a change needs
+them; they live in the engine repository.
 
 ## Intent
 
@@ -191,9 +190,9 @@ in build tooling (Vite, ESLint, TypeScript) rather than in the chess or server c
 
 ## Open questions (later milestones)
 
-- **After M3:** how difficulty is named (#71), left open as a beginner won at the easiest setting
-  without it (#74); learning from move analysis (#92, #93). Hints per game and the verdict
-  thresholds (#114) are tuned from real games.
+- **After M3:** how opponents are named and chosen (#161), left open as a beginner won at the easiest
+  setting without it (#74). Hints per game and the verdict thresholds (#114) are tuned from real
+  games.
 - **Several users:** one game per paired browser serves a household. Accounts, or a game that moves
   between a player's devices, have no milestone.
 - **Analysis:** linear move navigation or variation tree; multiple engines;
