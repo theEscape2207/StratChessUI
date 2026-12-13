@@ -11,6 +11,7 @@ import {
 } from '@stratchess-ui/shared';
 import type { EngineProfile } from './engines/profiles.ts';
 import { Controller, type Connection } from './game/controller.ts';
+import { memoryGameFile, SavedGames, type GameFile } from './game/saved-games.ts';
 import { memoryStore, Pairings } from './pairing.ts';
 import type { Timeouts } from './uci/engine.ts';
 
@@ -27,6 +28,8 @@ export type AppOptions = {
   log?: (text: string) => void;
   /** Defaults to an in-memory store that prints its codes to stdout. */
   pairings?: Pairings;
+  /** Where games are saved for the next start; defaults to memory. */
+  gameFile?: GameFile;
   /** How long an engine outlives its browser's socket; the game itself is held regardless. */
   graceMs?: number;
   /** How many engine processes may run at once. */
@@ -82,6 +85,11 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     graceMs: options.graceMs ?? DEFAULT_GRACE_MS,
     engineLimit: options.engineLimit ?? DEFAULT_ENGINE_LIMIT,
     timeouts: options.engineTimeouts,
+    savedGames: new SavedGames({
+      file: options.gameFile ?? memoryGameFile(),
+      isPaired: (token) => pairings.isPaired(token),
+      log,
+    }),
     log,
   });
   app.addHook('onClose', () => controller.release());

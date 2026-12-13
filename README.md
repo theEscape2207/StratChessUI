@@ -31,8 +31,8 @@ npm run build
 
 ## Host directory
 
-`engines.json` and `pairings.json` live outside the checkout, so every worktree shares one set of
-engines and paired browsers: `%APPDATA%\StratChessUI` on Windows, otherwise
+`engines.json`, `pairings.json` and `games.json` live outside the checkout, so every worktree shares
+one set of engines, paired browsers and saved games: `%APPDATA%\StratChessUI` on Windows, otherwise
 `$XDG_CONFIG_HOME/stratchess-ui` or `~/.config/stratchess-ui`. `STRATCHESS_UI_HOME` overrides it.
 
 ## Engines
@@ -81,12 +81,17 @@ The server prints a six-digit pairing code to its console, or to `server.log` wh
 scheduled task (below); a browser enters it once and keeps a
 token. The code changes after each pairing and after five wrong attempts. Pairings are kept in
 `pairings.json` in the host directory (above); delete an entry, or the file, to revoke a browser.
-It applies the next time that browser connects.
+It applies the next time that browser connects, and its game is dropped at the next start.
 
-Each paired browser has its own game, held until that browser starts another or the server stops,
-so a locked phone or a lost connection does not lose it. 60 seconds after the connection drops the
+Each paired browser has its own game, held until that browser starts another, so a locked phone, a
+lost connection or a server restart does not lose it. 60 seconds after the connection drops the
 engine stops, once any search it is running finishes, and it restarts for the next move. At most 4
 engines run at once; past that a new game, or a move needing a restart, is refused with a reason.
+
+Games are saved in `games.json` in the host directory, which holds pairing tokens: keep it private.
+A game whose profile has gone from `engines.json`, or no longer plays its strength, comes back over;
+put the profile back and restart to play on. A file the server cannot read is renamed to
+`games.json.bad`, and the server starts without those games.
 
 ## Play from a phone
 
@@ -147,7 +152,7 @@ npm run e2e                  # Playwright, desktop and phone; first run: npx pla
 `PORT` changes the port; `EXTRA_HOSTS` (comma-separated) adds Host names beyond localhost, this
 machine's name and its IPv4 addresses. `FAKE_ENGINE=legal` replaces the configured engines with
 the test engine (`packages/server/src/uci/fake-engine.ts`), as Playwright does; with it,
-pairings are not saved and `PAIRING_CODE` fixes the code.
+pairings and games are not saved and `PAIRING_CODE` fixes the code.
 
 Coding agents start at [`CLAUDE.md`](CLAUDE.md) (Claude) or [`AGENTS.md`](AGENTS.md) (Codex);
 project skills live in `.claude/skills/`, with Codex adapters in `.agents/skills/`.

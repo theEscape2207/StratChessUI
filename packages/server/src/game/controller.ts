@@ -1,10 +1,11 @@
-// One game for each paired browser, held until that browser replaces it or the server stops, so a
-// phone that locks or loses its network resumes it. Its engine outlives the socket only for a grace
-// period, as a held engine would keep a slot, its Hash, and a lock on the executable.
+// One game for each paired browser, held until that browser replaces it, across server restarts too,
+// so a phone that locks or loses its network resumes it. Its engine outlives the socket only for a
+// grace period, as a held engine would keep a slot, its Hash, and a lock on the executable.
 import { CLOSE_CODES, type ClientMessage, type ServerMessage } from '@stratchess-ui/shared';
 import type { EngineProfile } from '../engines/profiles.ts';
 import type { Timeouts } from '../uci/engine.ts';
 import { EngineSlots } from './engine-slots.ts';
+import type { SavedGames } from './saved-games.ts';
 import { GameSession } from './session.ts';
 
 export type Connection = {
@@ -20,6 +21,7 @@ export type ControllerOptions = {
   /** How many engine processes may run at once, across all browsers. */
   engineLimit: number;
   timeouts?: Partial<Timeouts>;
+  savedGames: SavedGames;
   log: (text: string) => void;
 };
 
@@ -40,6 +42,10 @@ export class Controller {
   constructor(options: ControllerOptions) {
     this.options = options;
     this.slots = new EngineSlots(options.engineLimit);
+    const saved = options.savedGames.load();
+    for (const [token, game] of saved) this.addBrowser(token).session.restore(game);
+    if (saved.size)
+      options.log(`restored ${saved.size} saved ${saved.size === 1 ? 'game' : 'games'}`);
   }
 
   /** Gives the browser's game to its new connection, closing any older one. */
@@ -73,6 +79,7 @@ export class Controller {
     if (search) connection.send({ type: 'search', ...search });
     const transcript = browser.session.takeTranscript();
     if (transcript) connection.send({ type: 'transcript', lines: transcript, reset: true });
+    browser.session.resume();
   }
 
   /** Messages from a connection that has been replaced are dropped. */
@@ -101,7 +108,7 @@ export class Controller {
     browser.graceTimer = setTimeout(() => this.expire(browser, address), this.options.graceMs);
   }
 
-  /** Ends every game, stopping its engine. */
+  /** Stops every engine. The games stay saved. */
   async release(): Promise<void> {
     const browsers = [...this.browsers.values()];
     this.browsers.clear();
@@ -122,6 +129,7 @@ export class Controller {
         profiles: this.options.profiles,
         slots: this.slots,
         send: (msg) => browser.connection?.send(msg),
+        save: (game) => this.options.savedGames.save(token, game),
         refused: (reason) => this.options.log(`${browser.connection?.address} refused: ${reason}`),
         timeouts: this.options.timeouts,
         analysisIdleMs: this.options.graceMs,

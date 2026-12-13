@@ -24,9 +24,9 @@ separate open-source repository, and has no commercial goal.
   4 engines run at once, as each can hold many threads and much memory; past that a new game is
   refused with a reason. No user accounts. A browser pairs through a code shown on the host. This
   is an accepted, clunky compromise; revisit for Play (#16).
-- **Session:** a game is held until its browser replaces it or the server stops, however long the
-  browser is away. Saved games, which would survive a server restart, and timed games that survive
-  a reconnect, are backlog.
+- **Session:** a game is held until its browser replaces it, however long the browser is away and
+  across server restarts. Only the current game is kept, with no history of past ones. Timed games
+  that survive a reconnect are backlog.
 - **Priority:** human vs engine, then analysis/statistics, then engine vs engine (single
   configurable games, including Stockfish; batches later).
 - **Clocks and difficulty:** human untimed; StratChess limited by depth or time, playing a level of
@@ -62,6 +62,8 @@ which each browser remembers open or closed (#76). No separate view, no configur
 | Transport security  | Plain HTTP/WS on the home LAN; HTTPS to Cloudflare for remote play                                                      | Self-signed certificates on phones (iOS especially) cost more than the threat they address. Remote traffic is encrypted to the edge and through the tunnel to localhost          |
 | Pairing persistence | Browser keeps its token until revoked on the host                                                                       | One code per device, not per game                                                                                                                                                |
 | Disconnect          | Hold the game; 60 s after the socket closes, end the engine once its search ends; restart it when next needed           | Phones drop sockets when locked and networks drop; a game is cheap to hold, while an engine holds a slot, its Hash and a lock on its executable                                  |
+| Saved games         | `games.json`, rewritten after every change; a game comes back engineless, its turn resumed once its browser connects    | No orderly shutdown exists to save at, and a crash must lose nothing. Resuming at startup would start engines for nobody (#164, 2026-12-13)                                      |
+| Saved game's engine | Matched by profile ID; a game whose profile is gone, or cannot play its strength, comes back over until that is fixed   | Adopting an engine release is a main reason to restart, so a new executable under the same ID plays on (#164, 2026-12-13)                                                        |
 | UCI transcript      | Read-only                                                                                                               | Typed commands could desync the controller, which owns `position`/`go`/`stop`, and each would need the CR/LF guard and an allowlist                                              |
 | Remote access       | Cloudflare Tunnel to localhost, behind an Access email allow-list                                                       | No inbound port and nothing installed on a phone. Costs the domain's renewal; the Zero Trust Free plan needs a payment card on file. Tailscale is the fallback (#99, 2026-11-14) |
 | Beginner opponent   | The server scores every legal move with `go depth 1`, then chooses one by level                                         | Stock limits punish every blunder, even at `depth 1`. Plain UCI needs no engine change, and a level is a data change. Calibrated for StratChess only (#94, 2026-11-04)           |

@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildApp, defaultHosts } from './app.ts';
+import { diskGameFile } from './game/saved-games.ts';
 import { hostDir } from './host-dir.ts';
 import { loadProfiles, ProfileError, type EngineProfile } from './engines/profiles.ts';
 import { fileStore, memoryStore, Pairings } from './pairing.ts';
@@ -14,6 +15,7 @@ const staticRoot = fileURLToPath(new URL('../../client/dist', import.meta.url));
 const extraHosts = process.env.EXTRA_HOSTS?.split(',').filter(Boolean);
 const enginesFile = join(hostDir(), 'engines.json');
 const pairingsFile = join(hostDir(), 'pairings.json');
+const gamesFile = join(hostDir(), 'games.json');
 
 /**
  * `FAKE_ENGINE=<mode>` serves only test engines, for Playwright: the fake in that mode, then one
@@ -54,6 +56,7 @@ const app = await buildApp({
   extraHosts,
   profiles: profiles(),
   pairings: pairings(),
+  gameFile: process.env.FAKE_ENGINE ? undefined : diskGameFile(gamesFile),
 });
 await app.listen({ host: '0.0.0.0', port });
 console.log(`StratChessUI listening on port ${port}`);
