@@ -76,7 +76,7 @@ which each browser remembers open or closed (#76). No separate view, no configur
 | Alternative best    | A best move that the move played outscored in its own search is "the alternative", with no ★; verdicts unchanged        | Two searches at different depths disagree by noise; the owner watches it before verdicts change (#127, 2026-11-24)                                                               |
 | Mate                | A move that mates shows a # badge and "is checkmate"; one the engine did not rank first is best, with no best line      | Nothing beats a mate; "excellent" and "Best was" beside one read as wrong (#127, 2026-11-24)                                                                                     |
 | Review analysis     | A host `analysis` profile, not an opponent, searches a finished game's ply, or a side line from it, for 8 s             | The play profiles are too weak and the game's engine has quit. Only a finished game, so hint and praise rules hold. Never a FEN: it hides repetitions (#125, #169, 2026-12-13)   |
-| Analysis lifecycle  | Started by the first request; quit on stop, disconnect or 60 s idle; final lines kept per ply, and for 64 side lines    | A phone left on review would hold a slot, and a restart costs about 130 ms. Stepping back and forth is the main use, so a ply is searched once (#125, 2026-11-30)                |
+| Analysis lifecycle  | Started by the first request; quit on stop, disconnect or 60 s idle; final lines kept per ply, and for 64 side lines    | A phone left on review would hold a slot, and a restart costs about 130 ms. Stepping back and forth is the main use, so a ply is searched once (#125, #169, 2026-12-13)          |
 | Side line           | One, in the browser only; a request carries its moves, up to 100, and the server replays them                           | For trying a move in review: nothing of it enters the game, its verdicts, PGN or saved copy. A tree of saved branches is hard to fit on a phone (#169, 2026-12-13)               |
 | PGN export          | Copy PGN in the toolbar, to the clipboard; human verdicts as glyphs, strength as custom tags                            | Keeps a game without a database and opens it in an outside analysis board; a stopgap for the owner, not for GameReview (#65, 2026-11-22)                                         |
 
@@ -115,8 +115,9 @@ and this section, by hand.
 progress`). The controller must send `stop` and wait for `bestmove` before the next `position`.
 - **`go` with no limit searches to depth 20.** Always send an explicit limit.
 - **A mated or stalemated position answers `bestmove 0000`**, which the controller treats as an
-  engine failure. Never search a position the rules already decide. The engine also does not treat
-  a threefold repetition by history as a draw at the root, so the rules decide that too.
+  engine failure. Never search a position the rules already decide, except in review: a draw with
+  legal moves left gets a `bestmove`, and a side line may play on past it. The engine also does not
+  treat a threefold repetition by history as a draw at the root, so the rules decide that too.
 - **`stop` only cancels a search already running.** A turn made of several searches, like the
   beginner opponent's, must check before each one that a takeback or resignation has not ended it.
 - **`ucinewgame` clears the hash**, which otherwise lasts from one search to the next. A level's
