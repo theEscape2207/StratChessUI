@@ -35,7 +35,8 @@ export function MoveList({ startFen, moves, verdicts, scores, review }: MoveList
   const current = review ? review.current + skipped : sans.length - 1;
   const aside = review?.aside ?? false;
   const list = useRef<HTMLOListElement>(null);
-  useEffect(() => keepCurrentInView(list.current), [current, moves.length]);
+  // Also as a side line closes: a phone hides the list during one, when it cannot be scrolled.
+  useEffect(() => keepCurrentInView(list.current), [current, moves.length, aside]);
   const move = (side: 'white' | 'black', san: string, index: number) => {
     const ply = index - skipped;
     const verdict = verdicts?.[ply];

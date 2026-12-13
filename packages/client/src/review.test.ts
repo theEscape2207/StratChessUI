@@ -13,6 +13,8 @@ import {
   reviewEval,
   sideLineBoard,
   stepTo,
+  tryBestLine,
+  tryEngineLine,
   verdictTally,
   type Place,
 } from './review.ts';
@@ -237,6 +239,61 @@ describe('liveBestMove', () => {
 
   it('has none for a line without a PV, as in a mated position', () => {
     expect(liveBestMove({ ply: 0, fen: AFTER_E4, info: {}, done: true })).toBeUndefined();
+  });
+});
+
+describe('tryBestLine', () => {
+  const positions = gamePositions(judged.startFen, judged.moves);
+
+  it('leaves the game before the move played, with the best move on the board', () => {
+    // d4 exd4 in place of 2. Nf3, returning to the position after Nf3.
+    expect(tryBestLine(judged, positions, { step: 3 })).toEqual({
+      step: 3,
+      line: { ply: 2, moves: ['d2d4', 'e5d4'], at: 1 },
+    });
+  });
+
+  it('stays put on a move with no best line, and at the start', () => {
+    for (const step of [0, 1, 2]) {
+      const place = { step };
+      expect(tryBestLine(judged, positions, place)).toBe(place);
+    }
+  });
+});
+
+describe('tryEngineLine', () => {
+  const live = { ply: 1, fen: AFTER_E4, info: { pv: ['c5', 'Nf3', 'd6'] } };
+
+  it('opens a side line from the game, also where it starts with the next move', () => {
+    expect(tryEngineLine({ step: 1 }, live)).toEqual({
+      step: 1,
+      line: { ply: 1, moves: ['c7c5', 'g1f3', 'd7d6'], at: 1 },
+    });
+  });
+
+  it('plays on from the middle of a side line and replaces the rest', () => {
+    const place: Place = { step: 4, line: { ply: 0, moves: ['e2e4', 'e7e5', 'g1f3'], at: 1 } };
+    expect(tryEngineLine(place, live)).toEqual({
+      step: 4,
+      line: { ply: 0, moves: ['e2e4', 'c7c5', 'g1f3', 'd7d6'], at: 2 },
+    });
+  });
+
+  it('stops at the longest side line the server takes', () => {
+    const lineOf = (length: number): Place => ({
+      step: 0,
+      line: { ply: 0, moves: Array.from({ length }, () => 'a2a3'), at: length },
+    });
+    const { line } = tryEngineLine(lineOf(MAX_LINE_PLIES - 1), live);
+    expect(line).toMatchObject({ at: MAX_LINE_PLIES });
+    expect(line!.moves).toHaveLength(MAX_LINE_PLIES);
+    const full = lineOf(MAX_LINE_PLIES);
+    expect(tryEngineLine(full, live)).toBe(full);
+  });
+
+  it('stays put on a line without moves', () => {
+    const place = { step: 1 };
+    expect(tryEngineLine(place, { ...live, info: {} })).toBe(place);
   });
 });
 

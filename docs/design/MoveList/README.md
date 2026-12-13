@@ -17,6 +17,6 @@ since its tally counts the best and excellent ones too.
 **In GameReview** every move is a button. Each of the human's moves has its score after the SAN in
 the `pv` style, `muted`, written as SearchInfo writes a score (from white's side); the engine's moves
 have none. While a side line is open the list is at 50% opacity, its current move the one the line
-left from; below 960px it is hidden.
+left from; below 960px it is hidden. It brings that move into view as the side line closes.
 
 New in this system (milestone 2 lists a move list).

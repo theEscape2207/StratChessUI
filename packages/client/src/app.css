@@ -490,6 +490,39 @@ main {
   background: var(--eval-black);
 }
 
+/* A suggested line beside its Try button, which is drawn as low as the step icons but takes taps
+   over 44px. */
+.suggestion {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+.try {
+  position: relative;
+  display: flex;
+  gap: 2px;
+  align-items: center;
+  height: 26px;
+  min-height: 26px;
+  margin-right: var(--space-3);
+  padding: 0 8px 0 4px;
+  font-size: 13px;
+  line-height: 16px;
+}
+
+.try::before {
+  content: '';
+  position: absolute;
+  inset: -9px -6px;
+}
+
+.try svg {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+}
+
 .more > summary,
 .transcript summary {
   padding: var(--space-3) var(--space-5);

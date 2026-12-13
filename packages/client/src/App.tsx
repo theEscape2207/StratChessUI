@@ -50,6 +50,8 @@ import {
   shownMoves,
   sideLineBoard,
   stepTo,
+  tryBestLine,
+  tryEngineLine,
   verdictTally,
   type Place,
 } from './review.ts';
@@ -58,6 +60,7 @@ import { ResignButton, ResignPrompt } from './Resign.tsx';
 import { SearchInfo } from './SearchInfo.tsx';
 import { SideLinePanel } from './SideLinePanel.tsx';
 import { StepButtons } from './StepButtons.tsx';
+import { Suggestion } from './Suggestion.tsx';
 import { materialLead, strengthLabel, stripChip } from './strip.ts';
 import { Transcript } from './Transcript.tsx';
 import { UndoButton } from './UndoButton.tsx';
@@ -442,8 +445,30 @@ function Game({ token, onUnpaired }: { token: string; onUnpaired: () => void }) 
           />
         )}
         {playing && search && searchLine && <SearchInfo fen={search.fen} info={search.info} />}
-        {live?.info.score && <SearchInfo fen={live.fen} info={live.info} />}
-        {feedback && <MoveFeedback feedback={feedback} />}
+        {live?.info.score && (
+          <Suggestion
+            label="Try the engine's line"
+            onTry={
+              reviewable && live.info.pv?.length
+                ? () => setPlace(tryEngineLine(place, live))
+                : undefined
+            }
+          >
+            <SearchInfo fen={live.fen} info={live.info} />
+          </Suggestion>
+        )}
+        {feedback && (
+          <Suggestion
+            label="Try the best move's line"
+            onTry={
+              reviewable && positions && feedback.best
+                ? () => setPlace(tryBestLine(game, positions, place))
+                : undefined
+            }
+          >
+            <MoveFeedback feedback={feedback} />
+          </Suggestion>
+        )}
         <MoveList
           startFen={game?.startFen ?? START_FEN}
           moves={game?.moves ?? []}

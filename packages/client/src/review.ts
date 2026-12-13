@@ -71,6 +71,55 @@ export function playInReview(
   return { step, line: { ply, moves: next, at: at + 1 } };
 }
 
+/** A line in SAN from `fen` as standard UCI, up to a move that does not apply. */
+function uciMoves(fen: string, sans: readonly string[]): string[] {
+  const moves: string[] = [];
+  for (const san of sans) {
+    const uci = sanToUci(fen, san);
+    const result = uci === undefined ? undefined : applyUciMove(fen, uci);
+    if (!result?.ok) break;
+    moves.push(result.uci);
+    fen = result.fen;
+  }
+  return moves;
+}
+
+/**
+ * The place with the best line instead of the game's move on the board as a side line: it leaves the
+ * game before that move, with the line's first move played.
+ */
+export function tryBestLine(
+  game: Pick<GameState, 'feedback'>,
+  positions: readonly string[],
+  place: Place,
+): Place {
+  const { step } = place;
+  const ply = step - 1;
+  const fen = positions[ply];
+  const best = game.feedback?.[ply]?.best;
+  const moves = fen !== undefined && best ? uciMoves(fen, best.pv) : [];
+  return moves.length ? { step, line: { ply, moves, at: 1 } } : place;
+}
+
+/**
+ * The place with the live search's line played on from the board, its first move made. It opens a
+ * side line, or replaces the rest of the one open.
+ */
+export function tryEngineLine(place: Place, live: AnalysisUpdate): Place {
+  const { step, line } = place;
+  const moves = uciMoves(live.fen, live.info.pv ?? []);
+  if (!moves.length || !canPlayOn(place)) return place;
+  const played = line ? shownMoves(line) : [];
+  return {
+    step,
+    line: {
+      ply: line?.ply ?? step,
+      moves: [...played, ...moves].slice(0, MAX_LINE_PLIES),
+      at: played.length + 1,
+    },
+  };
+}
+
 /** Steps along the game, or along an open side line, whose step 0 is where it left the game. */
 export function stepTo({ step, line }: Place, target: number): Place {
   if (!line) return { step: target };

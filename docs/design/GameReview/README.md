@@ -42,6 +42,19 @@ There is one at a time and nothing is saved. While it is open:
   tap on a game move goes there and closes the side line.
 - Copy FEN copies the position on the board; Copy PGN stays the game.
 
+**Try** a button beside a suggested line plays it as a side line: its first move on the board, the rest
+ahead for the stepping buttons. The two suggestions answer different questions and can show at once,
+so each has its own:
+- Beside MoveFeedback, when it names another move: what should I have played? The line leaves the
+  game before the move played, and Back to game returns to that move. Its accessible name is "Try the
+  best move's line".
+- Beside the live line in SearchInfo: what happens now? The line goes on from the position shown, and
+  in a side line replaces the rest of it. Its accessible name is "Try the engine's line".
+
+It is a secondary button only 26px tall, to sit with the step icons, with a 44px tap area: a filled
+play triangle and "Try" at 13px. The text of the line is not tappable, as nothing would show that it
+is. There is none behind GameOverDialog.
+
 **Best-move arrow** on a human move where another move was best: from the best move's from-square to
 its to-square, drawn on the position after the move played, in Chessground's `blue` brush, apart
 from the hint's green. None when the move played was the best. With Analyse on, the live line's

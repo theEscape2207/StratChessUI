@@ -1,4 +1,4 @@
-<!-- @dsCard group="Sidebar" height=200 subtitle="Engine thinking, then a mate score and a lower bound" -->
+<!-- @dsCard group="Sidebar" height=280 subtitle="Engine thinking, a mate score, a lower bound, and GameReview's live line with its Try button" -->
 <!doctype html>
 <html><head><meta charset="utf-8"><link rel="stylesheet" href="../../../packages/client/src/tokens.css"><style>img[src^="/_blob/"] { visibility: hidden; }</style><style>
   body { margin: 0; padding: 16px; background: var(--bg); color: var(--ink); font-family: var(--font-sans); display: grid; gap: var(--space-3); }
@@ -6,6 +6,10 @@
   p { margin: 0; overflow-wrap: anywhere; }
   .stats { font: 700 13px/16px var(--font-mono); font-variant-numeric: tabular-nums; }
   .pv { margin-top: var(--space-2); font: 400 12px/16px var(--font-mono); color: var(--muted); }
+  .sug { width: 300px; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; background: var(--panel); border-radius: var(--radius-md); }
+  .sug .search { width: auto; }
+  .try { display: flex; gap: 2px; align-items: center; height: 26px; margin-right: var(--space-3); padding: 0 8px 0 4px; border: none; border-radius: var(--radius-md); font: 700 13px/16px var(--font-sans); color: var(--ink); background: var(--panel-raised); box-shadow: var(--shadow-button-secondary); }
+  .try svg { width: 14px; height: 14px; fill: currentColor; }
 </style></head>
 <body>
   <div class="search">
@@ -17,5 +21,12 @@
   </div>
   <div class="search">
     <p class="stats">depth 15/24 · ≥ +0.31 · 5.8M nodes · 2.5M n/s</p>
+  </div>
+  <div class="sug">
+    <div class="search">
+      <p class="stats">depth 18/27 · +0.35 · 9.4M nodes · 2.4M n/s</p>
+      <p class="pv">2… Qxd5 3. Nc3 Qa5 4. d4 Nf6 5. Nf3 Bg4</p>
+    </div>
+    <button class="try" aria-label="Try the engine's line"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>Try</button>
   </div>
 </body></html>

@@ -27,11 +27,11 @@ same design system. Piece images live in the design system and are hidden here.
 
 The design's game lifecycle: each stage shows only its own actions.
 
-| Stage          | Screen                        | Actions                                  |
-| -------------- | ----------------------------- | ---------------------------------------- |
-| 0. First visit | PairScreen                    | Pair                                     |
-| 1. Set up      | NewGameForm in the sidebar    | New game (primary): side, engine, limit  |
-| 2. Playing     | GameScreen / GameScreenPhone  | Resign · Undo · Hint                     |
-| 3. Game over   | GameOverDialog over the board | New game (primary) · Review game         |
-| 4. Review      | GameReview                    | first / previous / next / last; New game |
-| 4a. Side line  | GameReview                    | the same, within the line; Back to game  |
+| Stage          | Screen                        | Actions                                       |
+| -------------- | ----------------------------- | --------------------------------------------- |
+| 0. First visit | PairScreen                    | Pair                                          |
+| 1. Set up      | NewGameForm in the sidebar    | New game (primary): side, engine, limit       |
+| 2. Playing     | GameScreen / GameScreenPhone  | Resign · Undo · Hint                          |
+| 3. Game over   | GameOverDialog over the board | New game (primary) · Review game              |
+| 4. Review      | GameReview                    | first / previous / next / last; Try; New game |
+| 4a. Side line  | GameReview                    | the same, within the line; Back to game       |
