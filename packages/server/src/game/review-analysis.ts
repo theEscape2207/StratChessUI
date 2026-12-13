@@ -18,6 +18,9 @@ import { Throttle } from './throttle.ts';
 /** Per position, as on Lichess. */
 export const ANALYSIS_LIMIT = { movetimeMs: 8000 };
 
+/** Side-line positions whose final line is kept, as a browser may ask for any number of them. */
+export const KEPT_LINE_FINALS = 64;
+
 export type ReviewAnalysisOptions = {
   profile: EngineProfile;
   slots: EngineSlots;
@@ -39,8 +42,14 @@ export type ReviewAnalysisOptions = {
 
 type Final = { type: 'analysis' } & AnalysisUpdate & { done: true };
 
+/** Moves played from a position of the game, in standard UCI, and the position they reach. */
+export type SideLine = { moves: readonly string[]; fen: string };
+
+/** The game's position after `ply` moves, or the end of a side line from there. */
+type Target = { ply: number; line: readonly string[]; fen: string };
+
 /** One request's search: anything from a request no longer current is stale. */
-type Request = { ply: number; feed: Throttle<SearchInfo> };
+type Request = { target: Target; feed: Throttle<SearchInfo> };
 
 export class ReviewAnalysis {
   private readonly options: ReviewAnalysisOptions;
@@ -49,6 +58,11 @@ export class ReviewAnalysis {
    * search again would cost the whole time limit for little more depth.
    */
   private readonly finals: Final[] = [];
+  /**
+   * The same for side lines, oldest first, apart so that they never push out the game's. Keyed by
+   * `lineKey` rather than by FEN, as the moves before a position affect its score.
+   */
+  private readonly lineFinals = new Map<string, Final>();
   private engine?: UciEngine;
   private starting?: Promise<UciEngine | undefined>;
   /** A stopped engine still exiting, whose slot a restart must wait for. */
@@ -62,21 +76,29 @@ export class ReviewAnalysis {
     this.options = options;
   }
 
-  /** Searches the position after `ply` moves, which the caller has checked is in the game. */
-  analyse(ply: number): void {
+  /**
+   * Searches the position after `ply` moves, or the end of a side line from there. The caller has
+   * checked that `ply` is in the game and that the line's moves are legal.
+   */
+  analyse(ply: number, sideLine?: SideLine): void {
     clearTimeout(this.idleTimer);
     this.supersede();
-    const known = this.finals[ply] ?? this.withoutMoves(ply);
+    const target: Target = {
+      ply,
+      line: sideLine?.moves ?? [],
+      fen: sideLine?.fen ?? this.options.positions[ply]!,
+    };
+    const known = this.kept(target) ?? withoutMoves(target);
     if (known) {
       this.options.send(known);
       return this.idle();
     }
     const { reportIntervalMs } = this.options;
-    const fen = this.options.positions[ply]!;
+    const { fen } = target;
     const feed = new Throttle<SearchInfo>((info) => {
       this.options.send({ type: 'analysis', ply, fen, info: searchReport(fen, info) });
     }, reportIntervalMs);
-    const request = { ply, feed };
+    const request = { target, feed };
     this.request = request;
     void this.search(request);
   }
@@ -103,28 +125,37 @@ export class ReviewAnalysis {
     void this.engine?.stop();
   }
 
-  /**
-   * A mated or stalemated side has no move to search: an engine answers `bestmove 0000` there,
-   * which `UciEngine` takes for a failure.
-   */
-  private withoutMoves(ply: number): Final | undefined {
-    const fen = this.options.positions[ply]!;
-    if (legalMoves(fen).length > 0) return;
-    const final: Final = { type: 'analysis', ply, fen, info: {}, done: true };
-    this.finals[ply] = final;
-    return final;
+  private kept(target: Target): Final | undefined {
+    return target.line.length ? this.lineFinals.get(lineKey(target)) : this.finals[target.ply];
+  }
+
+  private keep(target: Target, final: Final): void {
+    if (!target.line.length) {
+      this.finals[target.ply] = final;
+      return;
+    }
+    this.lineFinals.set(lineKey(target), final);
+    if (this.lineFinals.size <= KEPT_LINE_FINALS) return;
+    const [oldest] = this.lineFinals.keys();
+    this.lineFinals.delete(oldest!);
   }
 
   private async search(request: Request): Promise<void> {
     const engine = await this.ready(request);
     if (!engine || this.request !== request) return;
-    const { ply, feed } = request;
-    const { startFen, moves, positions } = this.options;
+    const { target, feed } = request;
+    const { ply, line, fen } = target;
+    const { startFen, moves } = this.options;
     let result: SearchResult;
     try {
-      // The whole game rather than the position alone, so the engine can see repetitions.
+      // Every move from the start rather than the position alone, so the engine can see repetitions.
       result = await engine.search(
-        { fen: startFen, moves: moves.slice(0, ply), limit: ANALYSIS_LIMIT, multiPv: 1 },
+        {
+          fen: startFen,
+          moves: [...moves.slice(0, ply), ...line],
+          limit: ANALYSIS_LIMIT,
+          multiPv: 1,
+        },
         (info) => {
           // A line without a score (a future currmove line) would blank the display.
           if (info.score) feed.push(info);
@@ -138,10 +169,9 @@ export class ReviewAnalysis {
     feed.cancel();
     if (this.request !== request) return;
     this.request = undefined;
-    const fen = positions[ply]!;
     const info = searchReport(fen, withBestMoveFirst(result.info, result.bestMove));
     const final: Final = { type: 'analysis', ply, fen, info, done: true };
-    this.finals[ply] = final;
+    this.keep(target, final);
     this.options.send(final);
     this.idle();
   }
@@ -207,4 +237,15 @@ export class ReviewAnalysis {
     if (!this.engine && !this.starting) return;
     this.idleTimer = setTimeout(() => void this.stop(), this.options.idleMs);
   }
+}
+
+const lineKey = ({ ply, line }: Target) => [ply, ...line].join(' ');
+
+/**
+ * A mated or stalemated side has no move to search: an engine answers `bestmove 0000` there, which
+ * `UciEngine` takes for a failure.
+ */
+function withoutMoves({ ply, fen }: Target): Final | undefined {
+  if (legalMoves(fen).length > 0) return undefined;
+  return { type: 'analysis', ply, fen, info: {}, done: true };
 }

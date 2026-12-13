@@ -7,6 +7,7 @@ import type { WebSocket } from 'ws';
 import {
   CLOSE_CODES,
   legalMoves,
+  MAX_LINE_PLIES,
   START_FEN,
   type ClientMessage,
   type GamePhase,
@@ -15,6 +16,7 @@ import {
 } from '@stratchess-ui/shared';
 import { buildApp, type AppOptions } from './app.ts';
 import { Controller } from './game/controller.ts';
+import { KEPT_LINE_FINALS } from './game/review-analysis.ts';
 import { diskGameFile, memoryGameFile, SavedGames } from './game/saved-games.ts';
 import { memoryStore, Pairings, type PairingStore } from './pairing.ts';
 import { UciEngine } from './uci/engine.ts';
@@ -655,9 +657,9 @@ describe('review analysis', () => {
     return { client, game: over.game };
   }
 
-  /** The analysis messages for `ply`, up to its final line. */
-  async function analysed(client: Client, ply: number) {
-    client.send({ type: 'analyse', ply });
+  /** The analysis messages for `ply`, or a side line from there, up to the final line. */
+  async function analysed(client: Client, ply: number, line?: string[]) {
+    client.send({ type: 'analyse', ply, line });
     const lines = [];
     for (;;) {
       const msg = await client.next();
@@ -859,6 +861,142 @@ describe('review analysis', () => {
     await analysedOnceSlotFree(client, 0, 1);
     client.send(NEW_GAME);
     expect(await untilGameOrError(client, 'starting')).toMatchObject({ type: 'game' });
+  });
+
+  describe('of a side line', () => {
+    /** The `position` commands an engine was sent. */
+    const positionsSent = (engine: UciEngine) =>
+      engine.transcript().filter((line) => line.startsWith('> position '));
+
+    async function buildWithAnalysis(args?: string[]) {
+      await build({ profiles: [fakeProfile('legal'), fakeAnalysisProfile(args)] });
+      return vi.spyOn(UciEngine, 'start');
+    }
+
+    it("searches its end after the game's moves up to where it leaves the game", async () => {
+      const start = await buildWithAnalysis();
+      const { client } = await finishedGame();
+      const final = (await analysed(client, 1, ['e7e5', 'g1f3'])).at(-1)!;
+      expect(final).toMatchObject({
+        ply: 1,
+        fen: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2',
+        info: { depth: 1 },
+      });
+      const [engine] = await analysisEngines(start);
+      expect(positionsSent(engine!)).toEqual([`> position fen ${START_FEN} moves e2e4 e7e5 g1f3`]);
+    });
+
+    it('sends the engine standard UCI for castling onto the rook, and promotes', async () => {
+      const start = await buildWithAnalysis();
+      const fen = '8/k3P3/8/8/8/8/8/4K2R w K - 0 1';
+      const { client } = await tokenInGame({ depth: 1 }, fen);
+      client.send({ type: 'resign' });
+      await untilGameOrError(client, 'over');
+      const final = (await analysed(client, 0, ['e1h1', 'a7a8', 'e7e8n'])).at(-1)!;
+      expect(final.fen).toBe('k3N3/8/8/8/8/8/8/5RK1 b - - 0 2');
+      const [engine] = await analysisEngines(start);
+      expect(positionsSent(engine!)).toEqual([`> position fen ${fen} moves e1g1 a7a8 e7e8n`]);
+    });
+
+    it.each([
+      ['an illegal move', ['e7e5', 'e1e3'], 'illegal move: e1e3'],
+      ['a line break', ['e7e5', 'd2d4\n'], 'illegal move: d2d4\n'],
+      ['too many moves', Array<string>(MAX_LINE_PLIES + 1).fill('e7e5'), 'malformed message'],
+    ])('is refused with %s, starting no engine', async (_name, line, reason) => {
+      const start = await buildWithAnalysis();
+      const { client, game } = await finishedGame();
+      client.send({ type: 'analyse', ply: 1, line });
+      expect(await client.next()).toEqual({ type: 'error', reason });
+      expect(await analysisEngines(start)).toHaveLength(0);
+
+      expect((await analysed(client, 2)).at(-1)).toMatchObject({ fen: game.fen, done: true });
+    });
+
+    it('is refused during play, starting no engine', async () => {
+      const start = await buildWithAnalysis();
+      const client = await browserInGame();
+      client.send({ type: 'analyse', ply: 0, line: ['e2e4'] });
+      expect(await client.next()).toEqual({ type: 'error', reason: 'the game is not over' });
+      expect(start).toHaveBeenCalledOnce();
+    });
+
+    it('supersedes the search of another from the same ply', async () => {
+      const start = await buildWithAnalysis(['--hold=e7e5']);
+      const { client } = await finishedGame();
+      const { fen } = (await analysed(client, 1, ['c7c5'])).at(-1)!;
+      expect(fen).toContain('/2p5/');
+      const [engine] = await analysisEngines(start);
+      client.send({ type: 'analyse', ply: 1, line: ['e7e5'] });
+      await vi.waitFor(() => expect(goCount(engine!)).toBe(2));
+
+      // From the kept result, so no new search is there to cancel the running one.
+      expect(await analysed(client, 1, ['c7c5'])).toHaveLength(1);
+      await vi.waitFor(() => expect(engine!.transcript().at(-1)).toMatch(/^< bestmove/));
+      const fens = client.seen.flatMap((msg) => (msg.type === 'analysis' ? [msg.fen] : []));
+      expect(new Set(fens)).toEqual(new Set([fen]));
+    });
+
+    it("keeps the newest results, apart from the game's own", async () => {
+      await buildWithAnalysis();
+      const { client } = await finishedGame();
+      const search = vi.spyOn(UciEngine.prototype, 'search');
+      const gameFinal = (await analysed(client, 1)).at(-1);
+      const lines = legalMoves(START_FEN)
+        .flatMap(({ uci, fen }) => legalMoves(fen).map((reply) => [uci, reply.uci]))
+        .slice(0, KEPT_LINE_FINALS + 1);
+      const finals = [];
+      for (const line of lines) finals.push((await analysed(client, 0, line)).at(-1));
+      expect(search).toHaveBeenCalledTimes(lines.length + 1);
+
+      expect(await analysed(client, 0, lines[1])).toEqual([finals[1]]);
+      expect(await analysed(client, 0, lines.at(-1))).toEqual([finals.at(-1)]);
+      expect(await analysed(client, 1)).toEqual([gameFinal]);
+      expect(search).toHaveBeenCalledTimes(lines.length + 1);
+
+      await analysed(client, 0, lines[0]);
+      expect(search).toHaveBeenCalledTimes(lines.length + 2);
+    });
+
+    it('tells apart two move orders to one position, and the same moves from another ply', async () => {
+      await buildWithAnalysis();
+      const { client } = await finishedGame();
+      const search = vi.spyOn(UciEngine.prototype, 'search');
+      await analysed(client, 0, ['g1f3', 'g8f6', 'b1c3']);
+      await analysed(client, 0, ['b1c3', 'g8f6', 'g1f3']);
+      await analysed(client, 0, ['d2d4']);
+      await analysed(client, 2, ['d2d4']);
+      expect(search).toHaveBeenCalledTimes(4);
+    });
+
+    it('answers one ending in mate at once, starting no engine', async () => {
+      const start = await buildWithAnalysis();
+      const { client } = await finishedGame();
+      const mate = ['f2f3', 'e7e5', 'g2g4', 'd8h4'];
+      expect(await analysed(client, 0, mate)).toEqual([
+        {
+          type: 'analysis',
+          ply: 0,
+          fen: 'rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3',
+          info: {},
+          done: true,
+        },
+      ]);
+      expect(await analysisEngines(start)).toHaveLength(0);
+    });
+
+    it('leaves the finished game as it was', async () => {
+      await buildWithAnalysis();
+      const token = await pairedToken();
+      const client = await connect(app, token);
+      client.send(NEW_GAME);
+      await client.yourMove();
+      await playAndExpect(client, 'e2e4', 'a7a5');
+      client.send({ type: 'resign' });
+      const over = await untilGameOrError(client, 'over');
+      await analysed(client, 1, ['e7e5', 'g1f3']);
+      client.ws.terminate();
+      expect((await reconnect(token)).game).toEqual((over as { game: object }).game);
+    });
   });
 
   it('reports a failed analysis engine, leaving the game as it was, and restarts it', async () => {

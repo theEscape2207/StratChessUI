@@ -90,7 +90,7 @@ export class Controller {
     if (msg.type === 'takeback') return browser.session.takeBack();
     if (msg.type === 'resign') return browser.session.resign();
     if (msg.type === 'hint') return browser.session.hint();
-    if (msg.type === 'analyse') return browser.session.analyse(msg.ply);
+    if (msg.type === 'analyse') return browser.session.analyse(msg.ply, msg.line);
     if (msg.type === 'analyse-stop') return browser.session.stopAnalysis();
     browser.session.move(msg.uci);
   }
