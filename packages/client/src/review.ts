@@ -1,7 +1,10 @@
 import {
   applyUciMove,
+  MAX_LINE_PLIES,
+  outcome,
   sanToUci,
   type AnalysisUpdate,
+  type Color,
   type GameState,
   type Score,
   type Verdict,
@@ -35,6 +38,69 @@ export function boardAt(
   }
   const lastMove = game.moves[step - 1];
   return { fen, ...(lastMove && { lastMove }) };
+}
+
+/**
+ * Moves tried in review from the game's position after `ply` moves, in standard UCI. The first `at`
+ * of them are on the board, always at least one: with none, the board is back in the game.
+ */
+export type SideLine = { ply: number; moves: readonly string[]; at: number };
+
+/** Where review is: after `step` of the game's moves, or in a side line that returns there. */
+export type Place = { step: number; line?: SideLine };
+
+/**
+ * The place after a move on the board, which shows `fen`. The next move of the game, or of the side
+ * line, steps along it; any other opens a side line, or replaces the rest of the one open.
+ */
+export function playInReview(
+  gameMoves: readonly string[],
+  place: Place,
+  fen: string,
+  uci: string,
+): Place {
+  const result = applyUciMove(fen, uci);
+  if (!result.ok) return place;
+  const { step, line } = place;
+  if (!line) {
+    if (gameMoves[step] === result.uci) return { step: step + 1 };
+    return { step, line: { ply: step, moves: [result.uci], at: 1 } };
+  }
+  const { ply, moves, at } = line;
+  const next = moves[at] === result.uci ? moves : [...moves.slice(0, at), result.uci];
+  return { step, line: { ply, moves: next, at: at + 1 } };
+}
+
+/** Steps along the game, or along an open side line, whose step 0 is where it left the game. */
+export function stepTo({ step, line }: Place, target: number): Place {
+  if (!line) return { step: target };
+  return target < 1 ? { step: line.ply } : { step, line: { ...line, at: target } };
+}
+
+/** Whether the board takes another move: the server searches no side line over `MAX_LINE_PLIES`. */
+export function canPlayOn({ line }: Place): boolean {
+  return !line || line.at < MAX_LINE_PLIES;
+}
+
+/** The side line's moves on the board. */
+export const shownMoves = ({ moves, at }: SideLine) => moves.slice(0, at);
+
+export function sideLineBoard(
+  positions: readonly string[],
+  line: SideLine,
+): { fen: string; lastMove?: string } {
+  const shown = shownMoves(line);
+  return { fen: gamePositions(positions[line.ply]!, shown).at(-1)!, lastMove: shown.at(-1) };
+}
+
+/** Set once a side line has no legal move left; a draw by rule can still be played on. */
+export type LineEnding = { termination: 'checkmate'; winner: Color } | { termination: 'stalemate' };
+
+export function lineEnding(fen: string): LineEnding | undefined {
+  const end = outcome([fen]);
+  if (end?.termination === 'stalemate') return { termination: 'stalemate' };
+  if (end?.termination !== 'checkmate' || end.result === 'draw') return undefined;
+  return { termination: 'checkmate', winner: end.result };
 }
 
 // The server stores verdicts and feedback for the human's moves only, `null` on the engine's.
@@ -71,16 +137,16 @@ export function bestMoveInstead(
 }
 
 /**
- * The live search's latest line where it is about the board, `step` moves into the game showing
- * `fen`; undefined while it is about another position, as just after a step, until the new
- * search reports.
+ * The live search's latest line where it is about the position on the board: `fen`, reached after
+ * `ply` of the game's moves or by a side line from there. Undefined while it is about another
+ * position, as just after a step, until the new search reports.
  */
 export function liveLine(
   line: AnalysisUpdate | undefined,
-  step: number,
+  ply: number,
   fen: string,
 ): AnalysisUpdate | undefined {
-  return line?.ply === step && line.fen === fen ? line : undefined;
+  return line?.ply === ply && line.fen === fen ? line : undefined;
 }
 
 /** A live line's best move in standard UCI, from the position it searched. */

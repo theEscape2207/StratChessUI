@@ -8,7 +8,7 @@ of the position on the board.
 **Use** once the game is over. GameOverDialog's **Review game**, its ×, or a tap on its scrim closes
 into it; a game already over when the page loads opens straight in it. It lands on the last move.
 
-**Sidebar, top to bottom** title "Game review"; with Analyse on, SearchInfo with the live line;
+**Sidebar, top to bottom** title "Game review"; in a side line, the SideLine panel; with Analyse on, SearchInfo with the live line;
 MoveFeedback for the selected move when it is the human's; the MoveList, every move selectable, each of the human's moves with its verdict badge and
 its score; the toolbar; the verdict tally; one primary **New game**, which opens the NewGameForm in
 its place, prefilled with the game just played, with Cancel back to review; More (closed).
@@ -27,7 +27,20 @@ line about another position, as just after a step, never shows. MoveFeedback kee
 line as text. Switching it off returns the stored EvalBar and arrow.
 
 **Board** shows the selected move: its position, last-move highlight and, on a human move, its
-QualityBadge on the to-square and the best-move arrow. Moving pieces on the board is off in review.
+QualityBadge on the to-square and the best-move arrow. The side to move can be played, either side's
+pieces, except behind GameOverDialog.
+
+**Side line** a move that is not the game's next one opens one: moves tried from that position, for
+both sides, shown by SideLine's panel and frame. The game's own next move just steps along the game.
+There is one at a time and nothing is saved. While it is open:
+- Nothing stored shows: no badge, MoveFeedback, stored arrow or stored score. The EvalBar and arrow
+  come from the live line alone, and the bar is level until it reports.
+- The stepping buttons move within the side line. Previous from its first move, and First, go to the
+  position it left from, back in the game.
+- A different move from the middle of the line replaces the rest of it.
+- The MoveList is dimmed, and hidden below 960px so that the stepping buttons stay on the screen. A
+  tap on a game move goes there and closes the side line.
+- Copy FEN copies the position on the board; Copy PGN stays the game.
 
 **Best-move arrow** on a human move where another move was best: from the best move's from-square to
 its to-square, drawn on the position after the move played, in Chessground's `blue` brush, apart
@@ -52,7 +65,8 @@ searches their positions like any other, but judges no move.
 their captures follow the board.
 
 **Not here** Resign, Undo and Hint belong to the game in progress; Flip board lives in Settings.
-Several engine lines, moves off the game line and an eval graph are out of scope for now.
+Several engine lines, several or saved side lines, verdicts on a side line's moves and an eval graph
+are out of scope for now.
 
 **Moment shown** the human (white) has stepped back to 4. Nc3, an inaccuracy where O-O was best, with
 Analyse off. The
