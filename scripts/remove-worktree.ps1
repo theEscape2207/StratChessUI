@@ -85,6 +85,8 @@ function Remove-Worktree {
 
     git -C $main -c status.showUntrackedFiles=all worktree remove $wt.Dir | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "git worktree remove failed for $($wt.Dir)." }
+    # git exits 0 but leaves junctions behind, such as npm's workspace links; Remove-Item deletes them without following.
+    if (Test-Path -LiteralPath $wt.Dir) { Remove-Item -LiteralPath $wt.Dir -Recurse -Force }
     git -C $main branch --quiet -D $wt.Branch | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "git branch -D failed for $($wt.Branch)." }
     if ($hasRemote) {
@@ -152,10 +154,16 @@ function Invoke-SelfTest {
         Invoke-Git $main push --quiet origin main
         New-Item -ItemType Directory (Join-Path $dir 'node_modules\pkg') | Out-Null
         Set-Content (Join-Path $dir 'node_modules\pkg\index.js') 'ignored'
+        $outside = Join-Path $root 'outside'
+        New-Item -ItemType Directory $outside, (Join-Path $dir 'node_modules\@scope') | Out-Null
+        Set-Content (Join-Path $outside 'keep.txt') 'keep'
+        New-Item -ItemType Junction (Join-Path $dir 'node_modules\@scope\inside') -Target (Join-Path $dir 'node_modules\pkg') | Out-Null
+        New-Item -ItemType Junction (Join-Path $dir 'node_modules\@scope\outside') -Target $outside | Out-Null
         $result = Invoke-ScriptUnderTest $main 'merged'
         $gone = -not (Test-Path $dir) -and -not (git -C $main branch --list merged) -and
             -not (git -C $main ls-remote --heads origin refs/heads/merged)
         Assert-Case 'removes a merged worktree, its branch and the remote branch' ($result.Code -eq 0 -and $gone) $result
+        Assert-Case 'keeps what a junction in the worktree points to' (Test-Path (Join-Path $outside 'keep.txt')) $result
 
         $dir = New-Case $main 'unmerged'
         Set-Content (Join-Path $dir 'unmerged.txt') 'work'
