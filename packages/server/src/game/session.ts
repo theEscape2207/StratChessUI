@@ -37,6 +37,7 @@ import {
   type Level,
 } from './opponent.ts';
 import { ReviewAnalysis } from './review-analysis.ts';
+import { fromPairs, toPairs, type RestoredGame, type SavedGame } from './saved-games.ts';
 import { searchReport, withBestMoveFirst } from './search-report.ts';
 import { Throttle } from './throttle.ts';
 import { TranscriptFeed } from './transcript.ts';
@@ -53,6 +54,8 @@ export type SessionOptions = {
   /** Shared with every other browser's session. */
   slots: EngineSlots;
   send: (msg: ServerMessage) => void;
+  /** Keeps the game for a server restart. Called before its every state is sent. */
+  save: (game: SavedGame) => void;
   /** A request turned away for lack of an engine slot, for the log. */
   refused: (reason: string) => void;
   timeouts?: Partial<Timeouts>;
@@ -72,7 +75,11 @@ type MoveScore = { cp: number; score: Score };
  * score and PV as the browser sees them: from white's perspective, in SAN. A search that ranked two
  * lines adds the second-best move and its score.
  */
-type Scored = MoveScore & { bestMove: string; pv: string[]; second?: MoveScore & { move: string } };
+export type Scored = MoveScore & {
+  bestMove: string;
+  pv: string[];
+  second?: MoveScore & { move: string };
+};
 
 /** `null`: the search ran and gave nothing to judge a move by. Undefined: it was cancelled. */
 type Analysed = Scored | null | undefined;
@@ -95,7 +102,9 @@ type Analysis = {
 
 type Game = {
   state: GameState;
-  profile: EngineProfile;
+  engineId: string;
+  /** Absent only from a game restored as over, whose engine the host may have removed. */
+  profile?: EngineProfile;
   /** Every position of the game as a FEN, for repetition. */
   positions: string[];
   /** Absent while starting, and while a held game's engine is stopped until its next search. */
@@ -143,10 +152,19 @@ const FEEDBACK_PV_PLIES = 8;
 /** Per game rather than per turn: a beginner who needs one every turn wants an easier level. */
 export const HINTS_PER_GAME = 3;
 
-function strengthOf(request: NewGameRequest): Strength {
-  if ('level' in request) return { level: request.level };
-  if ('fixed' in request) return { fixed: true };
-  return { limit: request.limit };
+function strengthOf(game: Strength): Strength {
+  if ('level' in game) return { level: game.level };
+  if ('fixed' in game) return { fixed: true };
+  return { limit: game.limit };
+}
+
+/** Why the profile cannot play at `strength`, if it cannot. */
+function strengthRefusal(profile: EngineProfile, strength: Strength): string | undefined {
+  if ('level' in strength && !profile.levels) return `${profile.name} does not play levels`;
+  if ('fixed' in strength === (profile.elo !== undefined)) return undefined;
+  const why =
+    profile.elo === undefined ? 'has no fixed strength' : 'plays only at its own strength';
+  return `${profile.name} ${why}`;
 }
 
 /**
@@ -169,6 +187,29 @@ function secondBest(fen: string, first: SearchInfo, second?: SearchInfo): Scored
 function bestLine(best: Scored, playedCp: number | undefined): NonNullable<Feedback['best']> {
   const line = { score: best.score, pv: best.pv.slice(0, FEEDBACK_PV_PLIES) };
   return playedCp !== undefined && playedCp > best.cp ? { ...line, outscored: true } : line;
+}
+
+function snapshot(game: Game): SavedGame {
+  const { state } = game;
+  const { result, termination } = state;
+  return {
+    engineId: game.engineId,
+    engineName: state.engineName,
+    engineIdName: state.engineIdName,
+    startFen: state.startFen,
+    moves: state.moves,
+    humanColor: state.humanColor,
+    strength: strengthOf(state),
+    ...(result && termination && { end: { result, termination } }),
+    verdicts: state.verdicts,
+    feedback: state.feedback,
+    hintsLeft: state.hintsLeft,
+    eval: state.eval,
+    surrenderedTurns: game.surrenderedTurns,
+    hints: toPairs(game.hints),
+    revealed: toPairs(game.revealed).map(([ply]) => ply),
+    best: toPairs(game.searches.best),
+  };
 }
 
 export class GameSession {
@@ -200,16 +241,11 @@ export class GameSession {
    * move. An invalid request leaves the current game as it was.
    */
   async newGame(request: NewGameRequest): Promise<void> {
-    const profile = this.options.profiles.find((p) => p.id === request.engineId && !p.analysis);
+    const profile = this.opponentProfile(request.engineId);
     if (!profile) return this.error(`unknown engine: ${request.engineId}`);
     const strength = strengthOf(request);
-    if ('level' in strength && !profile.levels)
-      return this.error(`${profile.name} does not play levels`);
-    if ('fixed' in strength !== (profile.elo !== undefined)) {
-      const why =
-        profile.elo === undefined ? 'has no fixed strength' : 'plays only at its own strength';
-      return this.error(`${profile.name} ${why}`);
-    }
+    const refusal = strengthRefusal(profile, strength);
+    if (refusal) return this.error(refusal);
     const start = parseStartFen(request.fen ?? START_FEN);
     if (!start.ok) return this.error(start.reason);
     const { slots } = this.options;
@@ -226,6 +262,7 @@ export class GameSession {
     if (!ended && !slots.take()) return this.refuseAtLimit();
     this.endCurrent();
     const game: Game = {
+      engineId: profile.id,
       profile,
       engineUnwanted: false,
       surrenderedTurns: 0,
@@ -244,16 +281,71 @@ export class GameSession {
       hints: [],
       revealed: [],
       positions: [start.fen],
-      // A replaced game's engine still logs its `quit`, which must not reach the browser.
-      transcript: new TranscriptFeed((lines) => {
-        if (this.game === game) this.options.send({ type: 'transcript', lines });
-      }, REPORT_INTERVAL_MS),
+      transcript: this.transcriptFeed(() => game),
     };
     this.game = game;
     this.options.send({ type: 'transcript', lines: [], reset: true });
     this.publish(game);
     if (ended) return this.finish(game, ended);
     if (await this.startEngine(game)) this.nextTurn(game);
+  }
+
+  /**
+   * Takes up a game saved before the server stopped, as a held one: with no engine until a search
+   * needs it. A game its engine can no longer play is over, which is not saved: the host may have
+   * the engine back by the next start.
+   */
+  restore(saved: RestoredGame): void {
+    const { engineId, engineName, engineIdName, startFen, moves, humanColor, strength } = saved;
+    const { positions, verdicts, feedback, hintsLeft } = saved;
+    const fen = positions.at(-1)!;
+    const hints = fromPairs(saved.hints);
+    const revealed: boolean[] = [];
+    for (const ply of saved.revealed) revealed[ply] = true;
+    const profile = this.opponentProfile(engineId);
+    const refusal = profile
+      ? strengthRefusal(profile, strength)
+      : `${engineName} is no longer set up on this server`;
+    const end = saved.end ?? outcome(positions) ?? (refusal && { reason: refusal });
+    const game: Game = {
+      engineId,
+      profile,
+      engineUnwanted: false,
+      surrenderedTurns: saved.surrenderedTurns,
+      state: {
+        startFen,
+        fen,
+        humanColor,
+        engineName,
+        ...(engineIdName !== undefined && { engineIdName }),
+        ...strength,
+        phase: end ? 'over' : turn(fen) === humanColor ? 'human' : 'thinking',
+        moves,
+        lastMove: moves.at(-1),
+        ...(verdicts && feedback && { analysis: true, verdicts, feedback }),
+        hintsLeft,
+        hint: hints[moves.length],
+        eval: saved.eval,
+        ...end,
+      },
+      searches: { best: fromPairs(saved.best), inHash: false },
+      hints,
+      revealed,
+      positions,
+      transcript: this.transcriptFeed(() => game),
+    };
+    this.game = game;
+  }
+
+  /**
+   * Takes up the engine's turn that a server restart cut short, now that its browser is connected.
+   * Without a free slot the game stays as it is: the next connection tries again.
+   */
+  resume(): void {
+    const game = this.game;
+    if (game?.state.phase !== 'thinking' || game.engine || game.engineStart) return;
+    if (!this.options.slots.take()) return this.error(this.limitReached());
+    void this.engineMove(game);
   }
 
   move(uci: string): void {
@@ -379,7 +471,7 @@ export class GameSession {
       idleMs: this.options.analysisIdleMs,
       reportIntervalMs: REPORT_INTERVAL_MS,
       send: this.options.send,
-      refuseAtLimit: () => this.error(`${this.limitReached()}, try again later`),
+      refuseAtLimit: () => this.error(this.limitReached()),
       log: this.options.log,
       transcriptTail: TRANSCRIPT_TAIL,
     });
@@ -402,6 +494,17 @@ export class GameSession {
     const { engine, review } = this.game ?? {};
     this.game = undefined;
     await Promise.all([engine?.quit(), review?.stop()]);
+  }
+
+  private opponentProfile(id: string): EngineProfile | undefined {
+    return this.options.profiles.find((p) => p.id === id && !p.analysis);
+  }
+
+  /** A replaced game's engine still logs its `quit`, which must not reach the browser. */
+  private transcriptFeed(game: () => Game): TranscriptFeed {
+    return new TranscriptFeed((lines) => {
+      if (this.game === game()) this.options.send({ type: 'transcript', lines });
+    }, REPORT_INTERVAL_MS);
   }
 
   private play(game: Game, uci: string, fen: string): void {
@@ -435,7 +538,7 @@ export class GameSession {
 
   /** Starts the game's engine in a slot the caller has taken; false if the game has moved on. */
   private async startEngine(game: Game): Promise<boolean> {
-    const { profile } = game;
+    const profile = game.profile!;
     let engine: UciEngine;
     try {
       engine = await UciEngine.start(
@@ -607,6 +710,8 @@ export class GameSession {
     const ply = moves.length - 1;
     // The engine moves first.
     if (ply < 0) return true;
+    // Judged before a server restart: a second search could disagree with the verdict already shown.
+    if (game.state.feedback?.[ply]) return true;
     const best = await this.positionSearch(game, analysis, ply);
     if (this.turnIsGone(game, moves)) return false;
     if (!best) return true;
@@ -815,16 +920,18 @@ export class GameSession {
   }
 
   private publish(game: Game): void {
+    // First, so that no browser shows a move which a crash would forget.
+    this.options.save(snapshot(game));
     // The lines that led to this state, such as a `bestmove`, go out before it.
     game.transcript.flush();
     this.options.send({ type: 'game', game: game.state });
   }
 
-  /** The reason a request needing an engine is refused, logged. */
+  /** Logs that a request needing an engine is refused, returning what to tell the browser. */
   private limitReached(): string {
     const reason = `limit of ${this.options.slots.limit} engines reached`;
     this.options.refused(reason);
-    return reason;
+    return `${reason}, try again later`;
   }
 
   private refuseAtLimit(): void {
@@ -835,7 +942,7 @@ export class GameSession {
       this.options.send({ type: 'game', game: this.game.state });
       if (this.game.search) this.options.send({ type: 'search', ...this.game.search });
     }
-    this.error(`${reason}, try again later`);
+    this.error(reason);
   }
 
   private error(reason: string): void {

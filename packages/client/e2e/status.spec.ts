@@ -172,9 +172,7 @@ test('a game the server no longer has is cleared, with the reason', async ({ pag
   await expect(page.getByTestId('transcript')).toBeAttached();
 
   await first!.close({ code: 1011 });
-  await expect(page.getByTestId('notice')).toHaveText(
-    'the game ended because the server restarted',
-  );
+  await expect(page.getByTestId('notice')).toHaveText('the server no longer has this game');
   await expectFen(page, START);
   await expectMoves(page, []);
   await expect(chip(page, 'human')).toHaveCount(0);

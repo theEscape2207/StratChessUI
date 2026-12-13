@@ -6,3 +6,4 @@ test-results/
 *.log
 engines.json
 pairings.json
+games.json*

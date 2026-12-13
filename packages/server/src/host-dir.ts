@@ -1,5 +1,5 @@
-// Host state (engines.json, pairings.json) lives in one per-user directory, outside any checkout,
-// so every worktree sees the same engines and the same paired browsers.
+// Host state (engines.json, pairings.json, games.json) lives in one per-user directory, outside any
+// checkout, so every worktree sees the same engines, paired browsers and saved games.
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 

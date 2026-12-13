@@ -1,8 +1,12 @@
 import type { FastifyInstance } from 'fastify';
-import { afterEach, describe, expect, it, vi, type MockInstance } from 'vitest';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import type { WebSocket } from 'ws';
 import {
   CLOSE_CODES,
+  legalMoves,
   START_FEN,
   type ClientMessage,
   type GamePhase,
@@ -11,6 +15,7 @@ import {
 } from '@stratchess-ui/shared';
 import { buildApp, type AppOptions } from './app.ts';
 import { Controller } from './game/controller.ts';
+import { diskGameFile, memoryGameFile, SavedGames } from './game/saved-games.ts';
 import { memoryStore, Pairings, type PairingStore } from './pairing.ts';
 import { UciEngine } from './uci/engine.ts';
 import { fakeAnalysisProfile, fakeProfile } from './uci/fake-profile.ts';
@@ -350,6 +355,7 @@ describe('server', () => {
       profiles: [fakeProfile('legal')],
       graceMs: 60_000,
       engineLimit: 1,
+      savedGames: new SavedGames({ file: memoryGameFile(), isPaired: () => true, log: () => {} }),
       log: () => {},
     });
     const connection = { address: ADDRESS, send: () => {}, close: () => {} };
@@ -873,6 +879,381 @@ describe('review analysis', () => {
     expect(await analysisEngines(start)).toHaveLength(2);
     expect(client.seen.filter((msg) => msg.type === 'game').at(-1)).toMatchObject({
       game: { phase: 'over', termination: 'resignation' },
+    });
+  });
+});
+
+describe('saved games', () => {
+  /** Not the standard start, where the opening withholds praise. */
+  const NO_OPENING_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 2';
+  const ANALYSED_GAME = { ...NEW_GAME, fen: NO_OPENING_FEN, analysis: true };
+  const scoredFake = (...args: string[]) => fakeProfile('scored', {}, args);
+
+  /** A server to stop and start again, keeping its pairings and its saved games. */
+  function host(file = memoryGameFile()) {
+    const store = memoryStore();
+    const pairings = new Pairings({ store, announce: () => {}, fixedCode: CODE });
+    const lines: string[] = [];
+    const start = async (options: Partial<AppOptions> = {}) => {
+      const log = (text: string) => lines.push(text);
+      app = await buildApp({
+        port: 0,
+        profiles: [fakeProfile('legal')],
+        pairings,
+        gameFile: file,
+        log,
+        ...options,
+      });
+      await app.ready();
+    };
+    const restart = async (options?: Partial<AppOptions>) => {
+      await app.close();
+      await start(options);
+    };
+    return { file, store, lines, start, restart };
+  }
+
+  /** A newly paired browser that has asked for a game, with its token for reconnecting. */
+  async function newBrowser(request: object = NEW_GAME) {
+    const token = await pairedToken();
+    const client = await connect(app, token);
+    client.send(request);
+    return { token, client };
+  }
+
+  async function nextGame(client: Client, phase: GamePhase) {
+    const msg = await untilGameOrError(client, phase);
+    if (msg.type !== 'game') throw new Error(msg.reason);
+    return msg.game;
+  }
+
+  it('continues a game, its verdicts, hints and takeback intact, with no engine until a move', async () => {
+    const { start, restart } = host();
+    const profiles = [scoredFake('--loss=e2e4:200,d2d4:70')];
+    await start({ profiles });
+    const { token, client } = await newBrowser({ ...NEW_GAME, analysis: true });
+    await client.yourMove();
+    client.send({ type: 'move', uci: 'e2e4' });
+    await client.yourMove();
+    client.send({ type: 'hint' });
+    const before = await client.yourMove();
+    expect(before).toMatchObject({ verdicts: ['blunder', null], hintsLeft: 2 });
+    expect(before.hint!.to).toBeUndefined();
+
+    await restart({ profiles });
+    const engines = vi.spyOn(UciEngine, 'start');
+    const { client: again, game } = await reconnect(token);
+    expect(game).toEqual(before);
+    again.send({ type: 'hint' });
+    expect(await again.yourMove()).toMatchObject({
+      hint: { from: before.hint!.from, to: expect.any(String) as string },
+      hintsLeft: 2,
+    });
+    again.send({ type: 'takeback' });
+    expect(await again.yourMove()).toMatchObject({ moves: [], verdicts: [], hintsLeft: 2 });
+    expect(engines).not.toHaveBeenCalled();
+
+    again.send({ type: 'move', uci: 'd2d4' });
+    expect(await again.yourMove()).toMatchObject({ verdicts: ['mistake', null] });
+    expect(engines).toHaveBeenCalledOnce();
+  });
+
+  it('still withholds praise for a best move shown before the restart', async () => {
+    const { start, restart } = host();
+    const profiles = [scoredFake('--loss=e2e4:200')];
+    await start({ profiles });
+    const { token, client } = await newBrowser(ANALYSED_GAME);
+    await client.yourMove();
+    client.send({ type: 'move', uci: 'e2e4' });
+    await client.yourMove();
+
+    await restart({ profiles });
+    const { client: again } = await reconnect(token);
+    again.send({ type: 'takeback' });
+    await again.yourMove();
+    again.send({ type: 'move', uci: legalMoves(NO_OPENING_FEN)[0]!.uci });
+    expect(await again.yourMove()).toMatchObject({ verdicts: [null, null] });
+  });
+
+  it('hints on a turn never searched before the restart, when a later one was', async () => {
+    const { start, restart } = host();
+    const profiles = [scoredFake()];
+    await start({ profiles });
+    const { token, client } = await newBrowser();
+    await client.yourMove();
+    client.send({ type: 'move', uci: 'e2e4' });
+    await client.yourMove();
+    client.send({ type: 'hint' });
+    await client.yourMove();
+
+    await restart({ profiles });
+    const { client: again } = await reconnect(token);
+    again.send({ type: 'takeback' });
+    await again.yourMove();
+    again.send({ type: 'hint' });
+    const hinted = await nextGame(again, 'human');
+    expect(hinted.hint).toBeDefined();
+  });
+
+  it('counts the turns a level surrendered before the restart towards resigning', async () => {
+    const { file, start, restart } = host();
+    const profiles = [{ ...scoredFake('--bias=1000'), levels: true }];
+    const surrendered = () => /"surrenderedTurns":(\d+)/.exec(file.read()!)![1];
+    await start({ profiles });
+    const level = { type: 'new-game', humanColor: 'white', engineId: 'fake', level: 1 };
+    const { token, client } = await newBrowser(level);
+    await client.yourMove();
+    client.send({ type: 'move', uci: 'e2e4' });
+    await client.yourMove();
+    expect(surrendered()).toBe('1');
+
+    await restart({ profiles });
+    const { client: again } = await reconnect(token);
+    again.send({ type: 'move', uci: 'a2a3' });
+    await again.yourMove();
+    expect(surrendered()).toBe('2');
+  });
+
+  describe("during the engine's turn", () => {
+    /** Restarts while the engine, given `args`, hangs in its turn after 1.e4. */
+    async function cutShort(
+      args: string[],
+      request: object,
+      until: (client: Client) => Promise<unknown>,
+    ) {
+      const { start, restart } = host();
+      await start({ profiles: [scoredFake('--hold=e2e4', ...args)] });
+      const { token, client } = await newBrowser(request);
+      await client.yourMove();
+      client.send({ type: 'move', uci: 'e2e4' });
+      await until(client);
+      await restart({ profiles: [scoredFake(...args)] });
+      const engines = vi.spyOn(UciEngine, 'start');
+      return { ...(await reconnect(token)), engines };
+    }
+
+    it('takes the turn up once the browser is back', async () => {
+      const { client, game } = await cutShort([], NEW_GAME, (c) => nextGame(c, 'thinking'));
+      expect(game).toMatchObject({ phase: 'thinking', moves: ['e2e4'] });
+      expect((await client.yourMove()).moves).toHaveLength(2);
+    });
+
+    it('judges the move first, when it had not been', async () => {
+      const args = ['--loss=e2e4:5', '--hold-depth=9'];
+      const { client, game } = await cutShort(args, ANALYSED_GAME, (c) => nextGame(c, 'thinking'));
+      expect(game.verdicts).toEqual([null]);
+      expect(await client.yourMove()).toMatchObject({ verdicts: ['excellent', null] });
+    });
+
+    it('does not judge again a move already judged', async () => {
+      const args = ['--loss=e2e4:5', '--hold-depth=1'];
+      const { client, game, engines } = await cutShort(args, ANALYSED_GAME, async (c) => {
+        while (!(await nextGame(c, 'thinking')).verdicts![0]);
+      });
+      expect(game.verdicts).toEqual(['excellent']);
+      expect(await client.yourMove()).toMatchObject({ verdicts: ['excellent', null] });
+      // No reply search, which could have judged it otherwise.
+      const [engine] = await startedEngines(engines);
+      expect(engine!.transcript()).not.toContain('> go depth 9');
+    });
+
+    it('takes up the opening move of a game the engine starts', async () => {
+      const { start, restart } = host();
+      await start();
+      const { token, client } = await newBrowser({
+        ...NEW_GAME,
+        humanColor: 'black',
+        limit: SLOW_LIMIT,
+      });
+      await nextGame(client, 'thinking');
+      await restart();
+      const { client: again, game } = await reconnect(token);
+      expect(game).toMatchObject({ phase: 'thinking', moves: [] });
+      expect((await again.yourMove()).moves).toHaveLength(1);
+    });
+
+    it('waits for a free slot, trying again at the next connection', async () => {
+      const { start, restart } = host();
+      await start({ profiles: [scoredFake('--hold=e2e4')] });
+      const { token, client } = await newBrowser();
+      await client.yourMove();
+      const other = await newBrowser();
+      await other.client.yourMove();
+      client.send({ type: 'move', uci: 'e2e4' });
+      await nextGame(client, 'thinking');
+
+      const engines = vi.spyOn(UciEngine, 'start');
+      await restart({ profiles: [scoredFake()], engineLimit: 1 });
+      const { client: holder } = await reconnect(other.token);
+      holder.send({ type: 'move', uci: 'd2d4' });
+      await holder.yourMove();
+      const { client: refused, game } = await reconnect(token);
+      expect(game.phase).toBe('thinking');
+      expect(await refused.next()).toEqual(engineLimitError(1));
+
+      holder.send({ type: 'resign' });
+      await engineStopped((await startedEngines(engines))[0]!);
+      const { client: again } = await reconnect(token);
+      expect((await again.yourMove()).moves).toHaveLength(2);
+    });
+  });
+
+  it('keeps a finished game for review, without the profile it was played on', async () => {
+    const { start, restart } = host();
+    await start();
+    const { token, client } = await newBrowser();
+    await client.yourMove();
+    await playAndExpect(client, 'e2e4', 'a7a5');
+    client.send({ type: 'resign' });
+    const over = await nextGame(client, 'over');
+
+    await restart({ profiles: [fakeAnalysisProfile()] });
+    const { client: again, game } = await reconnect(token);
+    expect(game).toEqual(over);
+    again.send({ type: 'analyse', ply: 1 });
+    expect(await again.next()).toMatchObject({ type: 'analysis', ply: 1 });
+  });
+
+  it('ends a game whose profile is gone, until it is back', async () => {
+    const { start, restart } = host();
+    await start();
+    const { token, client } = await newBrowser();
+    await client.yourMove();
+    await playAndExpect(client, 'e2e4', 'a7a5');
+
+    await restart({ profiles: [] });
+    expect((await reconnect(token)).game).toMatchObject({
+      phase: 'over',
+      reason: 'StratChess (fake) is no longer set up on this server',
+      moves: ['e2e4', 'a7a5'],
+    });
+    await restart();
+    const { client: again, game } = await reconnect(token);
+    expect(game.phase).toBe('human');
+    await playAndExpect(again, 'd2d4', 'a5a4');
+  });
+
+  it.each([
+    ['a limit', NEW_GAME, { elo: 1300 }, 'plays only at its own strength'],
+    [
+      'levels',
+      { ...NEW_GAME, limit: undefined, level: 1 },
+      { levels: false },
+      'does not play levels',
+    ],
+  ])('ends a game whose profile no longer plays %s', async (_, request, change, reason) => {
+    const { start, restart } = host();
+    const profile = { ...scoredFake(), levels: true };
+    await start({ profiles: [profile] });
+    const { token, client } = await newBrowser(request);
+    await client.yourMove();
+    await restart({ profiles: [{ ...profile, ...change }] });
+    expect((await reconnect(token)).game).toMatchObject({
+      phase: 'over',
+      reason: `StratChess (fake) ${reason}`,
+    });
+  });
+
+  it('plays on after an engine that could not start is mended', async () => {
+    const { start, restart } = host();
+    await start({ profiles: [scoredFake('--hold=e2e4')] });
+    const { token, client } = await newBrowser();
+    await client.yourMove();
+    client.send({ type: 'move', uci: 'e2e4' });
+    await nextGame(client, 'thinking');
+
+    await restart({ profiles: [{ ...scoredFake(), executable: 'no-such-engine-executable' }] });
+    const { client: failed } = await reconnect(token);
+    expect((await nextGame(failed, 'over')).reason).toContain('failed');
+    await restart({ profiles: [scoredFake()] });
+    const { client: again } = await reconnect(token);
+    expect((await again.yourMove()).moves).toHaveLength(2);
+  });
+
+  it('forgets the game of a browser whose pairing was revoked', async () => {
+    const { file, store, start, restart } = host();
+    await start();
+    const revoked = await newBrowser();
+    await revoked.client.yourMove();
+    const kept = await newBrowser();
+    await kept.client.yourMove();
+    store.save(store.load().filter((p) => p.token !== revoked.token));
+    await restart();
+    expect(file.read()).toContain(kept.token);
+    expect(file.read()).not.toContain(revoked.token);
+    await playAndExpect((await reconnect(kept.token)).client, 'e2e4', 'a7a5');
+  });
+
+  it('drops a game it cannot read, keeping the others', async () => {
+    const { file, lines, start, restart } = host();
+    await start();
+    const bad = await newBrowser();
+    await bad.client.yourMove();
+    const good = await newBrowser();
+    await good.client.yourMove();
+    await app.close();
+    const saved = JSON.parse(file.read()!) as { games: Record<string, { moves: string[] }> };
+    saved.games[bad.token]!.moves = ['e2e5'];
+    file.write(JSON.stringify(saved));
+
+    await restart();
+    expect((await reconnect(good.token)).game.phase).toBe('human');
+    const client = await connect(app, bad.token);
+    expect(await client.next()).toMatchObject({ type: 'hello', hasGame: false });
+    expect(lines.join('\n')).toContain('dropped a saved game');
+    expect(lines.join('\n')).not.toContain(bad.token);
+  });
+
+  it('plays on when a save fails', async () => {
+    const write = () => {
+      throw Object.assign(new Error('locked'), { code: 'EPERM' });
+    };
+    const { lines, start } = host({ ...memoryGameFile(), write });
+    await start();
+    const { client } = await newBrowser();
+    await client.yourMove();
+    await playAndExpect(client, 'e2e4', 'a7a5');
+    expect(lines.join('\n')).toContain('could not save the games: EPERM');
+  });
+
+  describe('on disk', () => {
+    let dir: string;
+    beforeEach(() => void (dir = mkdtempSync(join(tmpdir(), 'saved-games-'))));
+    afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+    it('reads back what it wrote, leaving no other file', async () => {
+      const path = join(dir, 'host', 'games.json');
+      const { start, restart } = host(diskGameFile(path));
+      await start();
+      const { token, client } = await newBrowser();
+      await client.yourMove();
+      await playAndExpect(client, 'e2e4', 'a7a5');
+      await restart();
+      expect((await reconnect(token)).game.moves).toEqual(['e2e4', 'a7a5']);
+      expect(readdirSync(join(dir, 'host'))).toEqual(['games.json']);
+    });
+
+    it.each([
+      ['damaged', (token: string) => `x${token}`],
+      [
+        'from another version',
+        (token: string) => JSON.stringify({ version: 0, games: { [token]: {} } }),
+      ],
+    ])('sets aside a file that is %s, and starts', async (_, text) => {
+      const path = join(dir, 'games.json');
+      const { lines, start, restart } = host(diskGameFile(path));
+      await start();
+      const token = await pairedToken();
+      writeFileSync(path, text(token));
+      await restart();
+      const client = await connect(app, token);
+      expect(await client.next()).toMatchObject({ type: 'hello', hasGame: false });
+      client.send(NEW_GAME);
+      await client.yourMove();
+      expect(readFileSync(`${path}.bad`, 'utf8')).toBe(text(token));
+      expect(lines.join('\n')).toContain('damaged or from another version');
+      // An error from `JSON.parse` would quote only the start.
+      expect(lines.join('\n')).not.toContain(token.slice(0, 8));
     });
   });
 });

@@ -254,7 +254,7 @@ export function parseClientMessage(raw: string): ClientMessage | undefined {
 const inRange = (n: unknown, range: { min: number; max: number }): n is number =>
   Number.isInteger(n) && (n as number) >= range.min && (n as number) <= range.max;
 
-function parseStrength(msg: Record<string, unknown>): Strength | undefined {
+export function parseStrength(msg: Record<string, unknown>): Strength | undefined {
   const given = [msg.limit, msg.level, msg.fixed].filter((v) => v !== undefined).length;
   if (given > 1) return undefined;
   if (msg.fixed !== undefined) return msg.fixed === true ? { fixed: true } : undefined;

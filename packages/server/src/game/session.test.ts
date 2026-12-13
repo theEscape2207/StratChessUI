@@ -97,6 +97,7 @@ function open(
     profiles: PROFILES,
     slots,
     refused: () => {},
+    save: () => {},
     timeouts,
     analysisIdleMs: 60_000,
     log: (text) => logged.push(text),
