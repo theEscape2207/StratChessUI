@@ -52,7 +52,8 @@ so each has its own:
   in a side line replaces the rest of it. Its accessible name is "Try the engine's line".
 
 It is a secondary button only 26px tall, to sit with the step icons, with a 44px tap area: a filled
-play triangle and "Try" at 13px. The text of the line is not tappable, as nothing would show that it
+play triangle and "Try" at 13px. Below 960px the one in SearchInfo sits beside the PV alone, so that
+the stats keep the full width and the stepping buttons stay on the screen. The text of the line is not tappable, as nothing would show that it
 is. There is none behind GameOverDialog.
 
 **Best-move arrow** on a human move where another move was best: from the best move's from-square to

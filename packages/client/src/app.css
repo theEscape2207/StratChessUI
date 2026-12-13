@@ -523,6 +523,25 @@ main {
   fill: currentColor;
 }
 
+/* On a phone the search's stats run on above the button, as a second line of them would push the
+   step buttons off the screen. */
+@media (max-width: 959px) {
+  .suggestion > .search {
+    grid-area: 1 / 1 / 2 / -1;
+  }
+
+  .suggestion > .search + .try {
+    grid-area: 1 / 2;
+    align-self: end;
+    margin-bottom: var(--space-3);
+  }
+
+  .suggestion > .search:has(+ .try) .search-pv {
+    min-height: 26px;
+    margin-right: 56px;
+  }
+}
+
 .more > summary,
 .transcript summary {
   padding: var(--space-3) var(--space-5);
