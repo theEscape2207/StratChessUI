@@ -25,6 +25,8 @@ const tried = (page: Page) => panel(page).locator('.side-line-moves');
 const shown = (page: Page) => panel(page).locator('[aria-current]');
 const step = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const back = (page: Page) => page.getByRole('button', { name: 'Back to game' });
+const tryBest = (page: Page) => step(page, "Try the best move's line");
+const tryEngine = (page: Page) => step(page, "Try the engine's line");
 const evalBar = (page: Page) => page.getByTestId('eval-bar');
 const captures = (page: Page, side: 'engine' | 'human') =>
   page.getByTestId(`strip-${side}`).getByTestId('captures').getByRole('img');
@@ -56,6 +58,27 @@ const endedAt = (fen: string): Partial<GameState> => ({
   result: 'black',
   termination: 'resignation',
 });
+
+/** Whether the move list has its current move in view. */
+const currentListed = (page: Page) =>
+  page
+    .getByTestId('moves')
+    .locator('[aria-current]')
+    .evaluate((item) => {
+      const box = item.closest('ol')!.getBoundingClientRect();
+      const { top, bottom } = item.getBoundingClientRect();
+      return top >= box.top - 1 && bottom <= box.bottom + 1;
+    });
+
+/**
+ * Plays a move and waits until the board shows it: until then the side to move is the one before,
+ * and a tap for the next move would be lost.
+ */
+async function playAndAwaitBoard(page: Page, uci: string, touch: boolean) {
+  const before = (await currentFen(page))!;
+  await playMove(page, uci, touch);
+  await expect(board(page)).not.toHaveAttribute('data-fen', before);
+}
 
 async function review(page: Page, game: Partial<GameState>, analysis = false) {
   const server = await scriptedServer(page, { analysis });
@@ -121,7 +144,7 @@ test('steps between the game and a side line', async ({ page, hasTouch }) => {
   await expectFen(page, AFTER_E4);
   await expect(panel(page)).toHaveCount(0);
 
-  await playMove(page, 'e7e5', hasTouch);
+  await playAndAwaitBoard(page, 'e7e5', hasTouch);
   await expect(panel(page)).toContainText('Game unchanged');
   await playMove(page, 'g1f3', hasTouch);
   await step(page, 'First move').click();
@@ -131,9 +154,9 @@ test('steps between the game and a side line', async ({ page, hasTouch }) => {
   await expectFen(page, AFTER_E4_D5);
 
   // Another move from the middle of a side line replaces the rest of it.
-  await playMove(page, 'b1c3', hasTouch);
-  await playMove(page, 'd5d4', hasTouch);
-  await playMove(page, 'c3b1', hasTouch);
+  await playAndAwaitBoard(page, 'b1c3', hasTouch);
+  await playAndAwaitBoard(page, 'd5d4', hasTouch);
+  await playAndAwaitBoard(page, 'c3b1', hasTouch);
   await tried(page).getByRole('button', { name: 'Nc3' }).click();
   await expect(shown(page)).toHaveText('Nc3');
   await playMove(page, 'd5e4', hasTouch);
@@ -162,13 +185,16 @@ test('a long side line keeps its current move and the step buttons in view', asy
   const server = await review(page, endedAt(START), true);
   await page.getByRole('button', { name: 'Analyse' }).click();
   for (const uci of Array.from({ length: 4 }, () => ['g1f3', 'g8f6', 'f3g1', 'f6g8']).flat())
-    await playMove(page, uci, hasTouch);
+    await playAndAwaitBoard(page, uci, hasTouch);
   await expect(tried(page).getByRole('button')).toHaveCount(16);
   server.analysis({
     ply: 0,
     fen: (await currentFen(page))!,
     info: {
-      depth: 9,
+      depth: 19,
+      seldepth: 31,
+      nodes: 13_100_000,
+      nps: 2_400_000,
       score: { cp: 20 },
       pv: ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6', 'Ba4', 'Nf6'],
     },
@@ -204,14 +230,115 @@ test('the move list makes way for a side line and comes back at the move', async
   await expect(step(page, 'Previous move')).toBeInViewport();
 
   await back(page).click();
-  const inView = () =>
-    list.locator('[aria-current]').evaluate((item) => {
-      const box = item.closest('ol')!.getBoundingClientRect();
-      const { top, bottom } = item.getBoundingClientRect();
-      return top >= box.top - 1 && bottom <= box.bottom + 1;
-    });
   await expect(list).toHaveCSS('opacity', '1');
-  await expect.poll(inView).toBe(true);
+  await expect.poll(() => currentListed(page)).toBe(true);
+});
+
+test("the move list follows a tried best line back to the move before the game's", async ({
+  page,
+}) => {
+  const moves = Array.from({ length: 15 }, () => ['g1f3', 'g8f6', 'f3g1', 'f6g8']).flat();
+  await review(page, {
+    humanColor: 'white',
+    moves,
+    verdicts: moves.map((_, ply) => (ply % 2 ? null : 'inaccuracy')),
+    feedback: moves.map((_, ply) =>
+      ply % 2 ? null : { score: { cp: 0 }, best: { score: { cp: 50 }, pv: ['e4', 'e5'] } },
+    ),
+    lastMove: 'f6g8',
+    fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 60 31',
+    phase: 'over',
+    result: 'draw',
+    termination: 'threefold repetition',
+  });
+  const list = page.getByTestId('moves');
+  // A white move that starts the topmost row in view, so the move before it is scrolled away.
+  const row = await list.evaluate((ol) => {
+    const rows = [...ol.querySelectorAll('li')];
+    const top = (li: Element) => li.getBoundingClientRect().top;
+    const index = rows.findIndex((li, i) => i >= 10 && top(li) > top(rows[i - 1]!) + 1);
+    ol.scrollTop += top(rows[index]!) - ol.getBoundingClientRect().top;
+    return index;
+  });
+  await list.locator('li').nth(row).getByRole('button').first().click();
+  await expect(list.locator('[aria-current]')).toHaveCount(1);
+  await tryBest(page).click();
+  await expect(shown(page)).toHaveText('e4');
+  await step(page, 'Previous move').click();
+  await expect(panel(page)).toHaveCount(0);
+  await expect(
+    list
+      .locator('li')
+      .nth(row - 1)
+      .locator('[aria-current]'),
+  ).toHaveCount(1);
+  await expect.poll(() => currentListed(page)).toBe(true);
+});
+
+test("Try plays the best move's line from before the move played", async ({ page, hasTouch }) => {
+  await review(page, JUDGED);
+  // Above the button as drawn, within its tap area.
+  const { x, y, width } = (await tryBest(page).boundingBox())!;
+  if (hasTouch) await page.touchscreen.tap(x + width / 2, y - 7);
+  else await page.mouse.click(x + width / 2, y - 7);
+  await expectFen(page, 'rnbqkbnr/ppp1pppp/8/3pP3/8/8/PPPP1PPP/RNBQKBNR b KQkq - 0 2');
+  await expect(tried(page)).toHaveText('2.e5Bf5');
+  await expect(shown(page)).toHaveText('e5');
+  await expect(tryBest(page)).toHaveCount(0);
+  await step(page, 'Next move').click();
+  await expect(shown(page)).toHaveText('Bf5');
+  await expect(step(page, 'Next move')).toBeDisabled();
+  await back(page).click();
+  await expectFen(page, AFTER_EXD5);
+  await expect(tryBest(page)).toBeVisible();
+
+  // Before the human's move and on the engine's there is no best line to try.
+  await step(page, 'Previous move').click();
+  await expect(tryBest(page)).toHaveCount(0);
+});
+
+test("Try plays the engine's line on from the board, in the game and in a side line", async ({
+  page,
+}) => {
+  const server = await review(page, JUDGED, true);
+  await page.getByRole('button', { name: 'Analyse' }).click();
+  server.analysis({ ply: 3, fen: AFTER_EXD5, info: { depth: 7, score: { cp: 35 } } });
+  await expect(page.getByTestId('search-stats')).toBeVisible();
+  await expect(tryEngine(page)).toHaveCount(0);
+  const info = { depth: 8, score: { cp: 35 }, pv: ['Qxd5', 'Nc3', 'Qa5'] };
+  server.analysis({ ply: 3, fen: AFTER_EXD5, info });
+  await expect(tryBest(page)).toBeVisible();
+  await tryEngine(page).click();
+  await expectFen(page, AFTER_QXD5);
+  await expect(tried(page)).toHaveText('2…Qxd53.Nc3Qa5');
+  await expect(shown(page)).toHaveText('Qxd5');
+  const request = { type: 'analyse', ply: 3, line: ['d8d5'] };
+  await expect.poll(() => server.analyses.at(-1)).toEqual(request);
+
+  // From here the engine's line takes the place of the rest.
+  const next = { depth: 9, score: { cp: 60 }, pv: ['Nf3', 'Bg4'] };
+  server.analysis({ ply: 3, fen: AFTER_QXD5, info: next });
+  await tryEngine(page).click();
+  await expect(tried(page)).toHaveText('2…Qxd53.Nf3Bg4');
+  await expect(shown(page)).toHaveText('Nf3');
+  await step(page, 'Next move').click();
+  await expect(shown(page)).toHaveText('Bg4');
+  await back(page).click();
+  await expectFen(page, AFTER_EXD5);
+});
+
+test('there is nothing to try during a game, nor behind the game-over dialog', async ({ page }) => {
+  const server = await scriptedServer(page);
+  const feedback = page.getByTestId('move-feedback');
+  server.game({ ...JUDGED, phase: 'thinking', result: undefined, termination: undefined });
+  await expect(feedback).toBeVisible();
+  await expect(tryBest(page)).toHaveCount(0);
+  server.game(JUDGED);
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(feedback).toBeVisible();
+  await expect(tryBest(page)).toHaveCount(0);
+  await page.getByRole('dialog').getByRole('button', { name: 'Review game' }).click();
+  await expect(tryBest(page)).toBeVisible();
 });
 
 test('a tap on a game move leaves the side line', async ({ page, hasTouch, isMobile }) => {
@@ -227,8 +354,8 @@ test('promotes in a side line, and a step drops an open picker', async ({ page, 
   const fen = '8/P6k/8/8/8/8/8/K7 w - - 0 1';
   await review(page, endedAt(fen));
   const knight = page.getByRole('button', { name: 'Promote to knight' });
-  await playMove(page, 'a1b1', hasTouch);
-  await playMove(page, 'h7h6', hasTouch);
+  await playAndAwaitBoard(page, 'a1b1', hasTouch);
+  await playAndAwaitBoard(page, 'h7h6', hasTouch);
   await playMove(page, 'a7a8', hasTouch);
   await expect(knight).toBeVisible();
   await step(page, 'Previous move').click();
