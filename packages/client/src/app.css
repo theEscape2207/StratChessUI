@@ -524,7 +524,7 @@ main {
 }
 
 /* On a phone the search's stats run on above the button, as a second line of them would push the
-   step buttons off the screen. */
+   step buttons off the screen. The moves keep clear of the button by its height and width. */
 @media (max-width: 959px) {
   .suggestion > .search {
     grid-area: 1 / 1 / 2 / -1;

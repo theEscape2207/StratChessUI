@@ -74,7 +74,7 @@ const currentListed = (page: Page) =>
  * Plays a move and waits until the board shows it: until then the side to move is the one before,
  * and a tap for the next move would be lost.
  */
-async function tryMove(page: Page, uci: string, touch: boolean) {
+async function playAndAwaitBoard(page: Page, uci: string, touch: boolean) {
   const before = (await currentFen(page))!;
   await playMove(page, uci, touch);
   await expect(board(page)).not.toHaveAttribute('data-fen', before);
@@ -144,7 +144,7 @@ test('steps between the game and a side line', async ({ page, hasTouch }) => {
   await expectFen(page, AFTER_E4);
   await expect(panel(page)).toHaveCount(0);
 
-  await tryMove(page, 'e7e5', hasTouch);
+  await playAndAwaitBoard(page, 'e7e5', hasTouch);
   await expect(panel(page)).toContainText('Game unchanged');
   await playMove(page, 'g1f3', hasTouch);
   await step(page, 'First move').click();
@@ -154,9 +154,9 @@ test('steps between the game and a side line', async ({ page, hasTouch }) => {
   await expectFen(page, AFTER_E4_D5);
 
   // Another move from the middle of a side line replaces the rest of it.
-  await tryMove(page, 'b1c3', hasTouch);
-  await tryMove(page, 'd5d4', hasTouch);
-  await tryMove(page, 'c3b1', hasTouch);
+  await playAndAwaitBoard(page, 'b1c3', hasTouch);
+  await playAndAwaitBoard(page, 'd5d4', hasTouch);
+  await playAndAwaitBoard(page, 'c3b1', hasTouch);
   await tried(page).getByRole('button', { name: 'Nc3' }).click();
   await expect(shown(page)).toHaveText('Nc3');
   await playMove(page, 'd5e4', hasTouch);
@@ -185,7 +185,7 @@ test('a long side line keeps its current move and the step buttons in view', asy
   const server = await review(page, endedAt(START), true);
   await page.getByRole('button', { name: 'Analyse' }).click();
   for (const uci of Array.from({ length: 4 }, () => ['g1f3', 'g8f6', 'f3g1', 'f6g8']).flat())
-    await tryMove(page, uci, hasTouch);
+    await playAndAwaitBoard(page, uci, hasTouch);
   await expect(tried(page).getByRole('button')).toHaveCount(16);
   server.analysis({
     ply: 0,
@@ -354,8 +354,8 @@ test('promotes in a side line, and a step drops an open picker', async ({ page, 
   const fen = '8/P6k/8/8/8/8/8/K7 w - - 0 1';
   await review(page, endedAt(fen));
   const knight = page.getByRole('button', { name: 'Promote to knight' });
-  await tryMove(page, 'a1b1', hasTouch);
-  await tryMove(page, 'h7h6', hasTouch);
+  await playAndAwaitBoard(page, 'a1b1', hasTouch);
+  await playAndAwaitBoard(page, 'h7h6', hasTouch);
   await playMove(page, 'a7a8', hasTouch);
   await expect(knight).toBeVisible();
   await step(page, 'Previous move').click();
