@@ -331,12 +331,12 @@ main {
   stroke-linejoin: round;
 }
 
-/* At most four rows, scrolling, so that a long line leaves the step buttons on a phone's screen. */
+/* At most two rows, scrolling, so that a long line leaves the step buttons on a phone's screen. */
 .side-line-moves {
   display: flex;
   flex-wrap: wrap;
   gap: 0 var(--space-2);
-  max-height: 8rem;
+  max-height: 64px;
   margin: var(--space-2) 0 0;
   overflow-y: auto;
   font: var(--text-move);
@@ -683,8 +683,11 @@ main.game {
   font: var(--text-move);
 }
 
+.move-list:empty {
+  display: none;
+}
+
 /* A phone gives its room to the side line, to keep the step buttons on the screen. */
-.move-list:empty,
 .move-list.aside {
   display: none;
 }

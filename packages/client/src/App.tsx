@@ -356,7 +356,7 @@ function Game({ token, onUnpaired }: { token: string; onUnpaired: () => void }) 
   const tried = line && shownMoves(line).join(' ');
   const requestAnalysis = useEffectEvent(() => {
     if (link !== 'connected') return;
-    send({ type: 'analyse', ply, ...(line && { line: [...shownMoves(line)] }) });
+    send({ type: 'analyse', ply, ...(line && { line: shownMoves(line) }) });
   });
   // Again on each hello, once the server has said whether it still has the game.
   useEffect(() => {

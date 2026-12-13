@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { sanMoves } from '@stratchess-ui/shared';
-import { keepInView } from './keepInView.ts';
+import { keepCurrentInView } from './keepInView.ts';
 import { numberedMoves } from './notation.ts';
 import type { LineEnding, SideLine } from './review.ts';
 
@@ -25,10 +25,7 @@ export function SideLinePanel({
   onBack,
 }: SideLinePanelProps) {
   const moves = useRef<HTMLParagraphElement>(null);
-  useEffect(() => {
-    const item = moves.current?.querySelector<HTMLElement>('[aria-current]');
-    if (moves.current && item) keepInView(moves.current, item);
-  }, [line]);
+  useEffect(() => keepCurrentInView(moves.current), [line]);
   return (
     <>
       <section className="side-line" aria-label="Trying moves" data-testid="side-line">

@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import type { GameState } from '@stratchess-ui/shared';
 import { expect, test } from './fixtures.ts';
 import {
+  currentFen,
   expectFen,
   MATE_IN_ONE,
   newGameFromFen,
@@ -9,6 +10,8 @@ import {
   playAndAwaitReply,
   playMove,
   scriptedServer,
+  START,
+  tapSquare,
 } from './helpers.ts';
 
 const AFTER_E4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
@@ -135,6 +138,47 @@ test('steps between the game and a side line', async ({ page, hasTouch }) => {
   await expect(shown(page)).toHaveText('Nc3');
   await playMove(page, 'd5e4', hasTouch);
   await expect(tried(page)).toHaveText('2.Nc3dxe4');
+});
+
+test('a step drops the selected piece', async ({ page, hasTouch }) => {
+  await review(page, JUDGED);
+  // Chessground keeps spare squares, hidden.
+  const selected = page.locator('cg-board square.selected').filter({ visible: true });
+  await step(page, 'First move').click();
+  await tapSquare(page, 'd2', hasTouch);
+  await expect(selected).toHaveCount(1);
+  await step(page, 'Next move').click();
+  await step(page, 'Next move').click();
+  await expectFen(page, AFTER_E4_D5);
+  await expect(selected).toHaveCount(0);
+  await tapSquare(page, 'd4', hasTouch);
+  await expectFen(page, AFTER_E4_D5);
+});
+
+test('a long side line keeps its current move and the step buttons in view', async ({
+  page,
+  hasTouch,
+}) => {
+  const server = await review(page, endedAt(START), true);
+  await page.getByRole('button', { name: 'Analyse' }).click();
+  for (const uci of Array.from({ length: 4 }, () => ['g1f3', 'g8f6', 'f3g1', 'f6g8']).flat())
+    await playMove(page, uci, hasTouch);
+  await expect(tried(page).getByRole('button')).toHaveCount(16);
+  server.analysis({
+    ply: 0,
+    fen: (await currentFen(page))!,
+    info: {
+      depth: 9,
+      score: { cp: 20 },
+      pv: ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6', 'Ba4', 'Nf6'],
+    },
+  });
+  await expect(page.getByTestId('search-pv')).toBeVisible();
+  await expect(shown(page)).toBeInViewport({ ratio: 1 });
+  await expect(step(page, 'Previous move')).toBeInViewport({ ratio: 1 });
+  await tried(page).getByRole('button').first().click({ force: true });
+  await expect(shown(page)).toHaveText('Nf3');
+  await expect(shown(page)).toBeInViewport({ ratio: 1 });
 });
 
 test('the move list makes way for a side line and comes back at the move', async ({

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { moveNumber, sanMoves, turn, type Score, type Verdict } from '@stratchess-ui/shared';
-import { keepInView } from './keepInView.ts';
+import { keepCurrentInView } from './keepInView.ts';
 import { formatScore } from './notation.ts';
 import { QualityBadge } from './QualityBadge.tsx';
 import { listsVerdict } from './verdicts.ts';
@@ -35,10 +35,7 @@ export function MoveList({ startFen, moves, verdicts, scores, review }: MoveList
   const current = review ? review.current + skipped : sans.length - 1;
   const aside = review?.aside ?? false;
   const list = useRef<HTMLOListElement>(null);
-  useEffect(() => {
-    const item = list.current?.querySelector<HTMLElement>('[aria-current]');
-    if (list.current && item) keepInView(list.current, item);
-  }, [current, moves.length]);
+  useEffect(() => keepCurrentInView(list.current), [current, moves.length]);
   const move = (side: 'white' | 'black', san: string, index: number) => {
     const ply = index - skipped;
     const verdict = verdicts?.[ply];

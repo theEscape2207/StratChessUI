@@ -77,7 +77,7 @@ export function stepTo({ step, line }: Place, target: number): Place {
   return target < 1 ? { step: line.ply } : { step, line: { ...line, at: target } };
 }
 
-/** The server refuses to search a side line any longer than this. */
+/** Whether the board takes another move: the server searches no side line over `MAX_LINE_PLIES`. */
 export function canPlayOn({ line }: Place): boolean {
   return !line || line.at < MAX_LINE_PLIES;
 }
@@ -137,9 +137,9 @@ export function bestMoveInstead(
 }
 
 /**
- * The live search's latest line where it is about the board, showing `fen` after `ply` of the game's
- * moves or in a side line from there; undefined while it is about another position, as just after a step, until the new
- * search reports.
+ * The live search's latest line where it is about the position on the board: `fen`, reached after
+ * `ply` of the game's moves or by a side line from there. Undefined while it is about another
+ * position, as just after a step, until the new search reports.
  */
 export function liveLine(
   line: AnalysisUpdate | undefined,

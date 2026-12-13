@@ -70,6 +70,9 @@ export function Board({
     return () => api.current?.destroy();
   }, []);
 
+  // Chessground keeps a selection through a new position, where a tap would then play that square.
+  useEffect(() => api.current?.selectSquare(null), [fen]);
+
   useEffect(() => {
     const squares = moveSquares(lastMove);
     api.current?.set({
