@@ -90,8 +90,9 @@ engines run at once; past that a new game, or a move needing a restart, is refus
 
 Games are saved in `games.json` in the host directory, which holds pairing tokens: keep it private.
 A game whose profile has gone from `engines.json`, or no longer plays its strength, comes back over;
-put the profile back and restart to play on. A file the server cannot read is renamed to
-`games.json.bad`, and the server starts without those games.
+put the profile back and restart to play on. A game stopped by an engine failure also plays on after
+a restart. A file the server cannot read is renamed to `games.json.bad`, and the server starts
+without those games.
 
 ## Play from a phone
 

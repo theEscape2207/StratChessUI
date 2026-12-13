@@ -8,8 +8,8 @@ import {
   parseStrength,
   type Color,
   type Feedback,
-  type GameState,
   type Hint,
+  type Outcome,
   type Score,
   type Strength,
   type Verdict,
@@ -33,8 +33,11 @@ export type SavedGame = {
   moves: string[];
   humanColor: Color;
   strength: Strength;
-  /** Set once the game is over. */
-  end?: Pick<GameState, 'result' | 'termination' | 'reason'>;
+  /**
+   * Set once the game is over by rule or by resignation. An engine failure is not kept: the game
+   * plays on after a restart, when the engine may have been mended.
+   */
+  end?: Outcome;
   /** Both present in a game asked for verdicts, with one entry per move. */
   verdicts?: (Verdict | null)[];
   feedback?: (Feedback | null)[];
@@ -112,8 +115,12 @@ export class SavedGames {
   /** The games of browsers still paired. Nothing in the file stops the server from starting. */
   load(): Map<string, RestoredGame> {
     const restored = new Map<string, RestoredGame>();
+    let revoked = false;
     for (const [token, raw] of Object.entries(this.readFile())) {
-      if (this.isRevoked(token)) continue;
+      if (this.isRevoked(token)) {
+        revoked = true;
+        continue;
+      }
       const game = parseSavedGame(raw);
       if (!game) {
         this.options.log('dropped a saved game that could not be read');
@@ -123,12 +130,17 @@ export class SavedGames {
       this.games.set(token, saved);
       restored.set(token, { ...saved, positions });
     }
+    if (revoked) this.write();
     return restored;
   }
 
   /** A failed write costs nothing yet: the game is still in memory, and the next one has it all. */
   save(token: string, game: SavedGame): void {
     this.games.set(token, game);
+    this.write();
+  }
+
+  private write(): void {
     try {
       const games = Object.fromEntries(this.games);
       this.options.file.write(JSON.stringify({ version: VERSION, games }));
@@ -193,8 +205,8 @@ const isScored = (v: unknown): v is Scored =>
   'cp' in v &&
   Number.isFinite(v.cp) &&
   optional(isSecond)('second' in v ? v.second : undefined);
-const isEnd = (v: unknown): v is NonNullable<SavedGame['end']> =>
-  isObject(v) && (isString(v.reason) || (isString(v.result) && isString(v.termination)));
+const isOutcome = (v: unknown): v is Outcome =>
+  isObject(v) && isString(v.result) && isString(v.termination);
 
 function optional<T>(check: Check<T>): Check<T | undefined> {
   return (v): v is T | undefined => v === undefined || check(v);
@@ -229,7 +241,7 @@ function parseSavedGame(raw: unknown): RestoredGame | undefined {
     isString(raw.engineName) &&
     optional(isString)(raw.engineIdName) &&
     (raw.humanColor === 'white' || raw.humanColor === 'black') &&
-    optional(isEnd)(raw.end) &&
+    optional(isOutcome)(raw.end) &&
     (!judged || (perMove(raw.verdicts, isString) && perMove(raw.feedback, isFeedback))) &&
     isCount(raw.hintsLeft) &&
     optional(isScore)(raw.eval) &&

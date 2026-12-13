@@ -191,7 +191,7 @@ function bestLine(best: Scored, playedCp: number | undefined): NonNullable<Feedb
 
 function snapshot(game: Game): SavedGame {
   const { state } = game;
-  const { result, termination, reason } = state;
+  const { result, termination } = state;
   return {
     engineId: game.engineId,
     engineName: state.engineName,
@@ -200,7 +200,7 @@ function snapshot(game: Game): SavedGame {
     moves: state.moves,
     humanColor: state.humanColor,
     strength: strengthOf(state),
-    ...(state.phase === 'over' && { end: { result, termination, reason } }),
+    ...(result && termination && { end: { result, termination } }),
     verdicts: state.verdicts,
     feedback: state.feedback,
     hintsLeft: state.hintsLeft,
@@ -344,7 +344,7 @@ export class GameSession {
   resume(): void {
     const game = this.game;
     if (game?.state.phase !== 'thinking' || game.engine || game.engineStart) return;
-    if (!this.options.slots.take()) return this.error(`${this.limitReached()}, try again later`);
+    if (!this.options.slots.take()) return this.error(this.limitReached());
     void this.engineMove(game);
   }
 
@@ -471,7 +471,7 @@ export class GameSession {
       idleMs: this.options.analysisIdleMs,
       reportIntervalMs: REPORT_INTERVAL_MS,
       send: this.options.send,
-      refuseAtLimit: () => this.error(`${this.limitReached()}, try again later`),
+      refuseAtLimit: () => this.error(this.limitReached()),
       log: this.options.log,
       transcriptTail: TRANSCRIPT_TAIL,
     });
@@ -927,11 +927,11 @@ export class GameSession {
     this.options.send({ type: 'game', game: game.state });
   }
 
-  /** The reason a request needing an engine is refused, logged. */
+  /** Logs that a request needing an engine is refused, returning what to tell the browser. */
   private limitReached(): string {
     const reason = `limit of ${this.options.slots.limit} engines reached`;
     this.options.refused(reason);
-    return reason;
+    return `${reason}, try again later`;
   }
 
   private refuseAtLimit(): void {
@@ -942,7 +942,7 @@ export class GameSession {
       this.options.send({ type: 'game', game: this.game.state });
       if (this.game.search) this.options.send({ type: 'search', ...this.game.search });
     }
-    this.error(`${reason}, try again later`);
+    this.error(reason);
   }
 
   private error(reason: string): void {

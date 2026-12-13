@@ -68,9 +68,9 @@ const LINK_STATUS: Record<Exclude<Link, 'connected'>, string> = {
   replaced: 'opened in another tab',
 };
 
-/** The server holds a game until the browser replaces it, so only a server restart loses one. */
+/** The server holds a game until the browser replaces it, and saves it across its restarts. */
 const GAME_SAFE_STATUS = 'disconnected, your game is safe, reconnecting';
-const GAME_LOST_NOTICE = 'the game ended because the server restarted';
+const GAME_LOST_NOTICE = 'the server no longer has this game';
 
 function describeEnd(game: GameState): string {
   if (game.reason) return `game over: ${game.reason}`;

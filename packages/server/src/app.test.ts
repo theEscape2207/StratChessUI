@@ -1133,16 +1133,41 @@ describe('saved games', () => {
     await playAndExpect(again, 'd2d4', 'a5a4');
   });
 
-  it('ends a game whose profile no longer plays its strength', async () => {
+  it.each([
+    ['a limit', NEW_GAME, { elo: 1300 }, 'plays only at its own strength'],
+    [
+      'levels',
+      { ...NEW_GAME, limit: undefined, level: 1 },
+      { levels: false },
+      'does not play levels',
+    ],
+  ])('ends a game whose profile no longer plays %s', async (_, request, change, reason) => {
     const { start, restart } = host();
-    await start();
-    const { token, client } = await newBrowser();
+    const profile = { ...scoredFake(), levels: true };
+    await start({ profiles: [profile] });
+    const { token, client } = await newBrowser(request);
     await client.yourMove();
-    await restart({ profiles: [{ ...fakeProfile('legal'), elo: 1300 }] });
+    await restart({ profiles: [{ ...profile, ...change }] });
     expect((await reconnect(token)).game).toMatchObject({
       phase: 'over',
-      reason: 'StratChess (fake) plays only at its own strength',
+      reason: `StratChess (fake) ${reason}`,
     });
+  });
+
+  it('plays on after an engine that could not start is mended', async () => {
+    const { start, restart } = host();
+    await start({ profiles: [scoredFake('--hold=e2e4')] });
+    const { token, client } = await newBrowser();
+    await client.yourMove();
+    client.send({ type: 'move', uci: 'e2e4' });
+    await nextGame(client, 'thinking');
+
+    await restart({ profiles: [{ ...scoredFake(), executable: 'no-such-engine-executable' }] });
+    const { client: failed } = await reconnect(token);
+    expect((await nextGame(failed, 'over')).reason).toContain('failed');
+    await restart({ profiles: [scoredFake()] });
+    const { client: again } = await reconnect(token);
+    expect((await again.yourMove()).moves).toHaveLength(2);
   });
 
   it('forgets the game of a browser whose pairing was revoked', async () => {
@@ -1154,10 +1179,9 @@ describe('saved games', () => {
     await kept.client.yourMove();
     store.save(store.load().filter((p) => p.token !== revoked.token));
     await restart();
-    const { client } = await reconnect(kept.token);
-    await playAndExpect(client, 'e2e4', 'a7a5');
     expect(file.read()).toContain(kept.token);
     expect(file.read()).not.toContain(revoked.token);
+    await playAndExpect((await reconnect(kept.token)).client, 'e2e4', 'a7a5');
   });
 
   it('drops a game it cannot read, keeping the others', async () => {
