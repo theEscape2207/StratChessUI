@@ -36,7 +36,7 @@ import {
   surrenders,
   type Level,
 } from './opponent.ts';
-import { ReviewAnalysis } from './review-analysis.ts';
+import { ReviewAnalysis, type SideLine } from './review-analysis.ts';
 import { fromPairs, toPairs, type RestoredGame, type SavedGame } from './saved-games.ts';
 import { searchReport, withBestMoveFirst } from './search-report.ts';
 import { Throttle } from './throttle.ts';
@@ -187,6 +187,19 @@ function secondBest(fen: string, first: SearchInfo, second?: SearchInfo): Scored
 function bestLine(best: Scored, playedCp: number | undefined): NonNullable<Feedback['best']> {
   const line = { score: best.score, pv: best.pv.slice(0, FEEDBACK_PV_PLIES) };
   return playedCp !== undefined && playedCp > best.cp ? { ...line, outscored: true } : line;
+}
+
+/** Plays a side line's moves from `fen`; the reason for the first illegal one, if any. */
+function playLine(fen: string, line: readonly string[]): SideLine | string {
+  const moves: string[] = [];
+  for (const uci of line) {
+    const result = applyUciMove(fen, uci);
+    if (!result.ok) return result.reason;
+    fen = result.fen;
+    // Never the browser's own text, as this reaches the engine.
+    moves.push(result.uci);
+  }
+  return { moves, fen };
 }
 
 function snapshot(game: Game): SavedGame {
@@ -450,16 +463,19 @@ export class GameSession {
   }
 
   /**
-   * Starts a live search of the finished game's position after `ply` moves, superseding any
-   * running one. Its engine is the host's analysis profile, not the game's.
+   * Starts a live search of the finished game's position after `ply` moves, or of the end of a side
+   * line from there, superseding any running one. Its engine is the host's analysis profile, not the
+   * game's. The side line is the browser's: nothing of it enters the game.
    */
-  analyse(ply: number): void {
+  analyse(ply: number, line?: readonly string[]): void {
     const game = this.game;
     if (!game) return this.error('no game in progress');
     if (game.state.phase !== 'over') return this.error('the game is not over');
     const profile = this.options.profiles.find((p) => p.analysis);
     if (!profile) return this.error('no analysis engine on this server');
     if (ply > game.state.moves.length) return this.error(`no position after ${ply} moves`);
+    const sideLine = line && playLine(game.positions[ply]!, line);
+    if (typeof sideLine === 'string') return this.error(sideLine);
     if (this.replacing) return;
     game.review ??= new ReviewAnalysis({
       profile,
@@ -475,7 +491,7 @@ export class GameSession {
       log: this.options.log,
       transcriptTail: TRANSCRIPT_TAIL,
     });
-    game.review.analyse(ply);
+    game.review.analyse(ply, sideLine);
   }
 
   /** Quits the analysis engine, keeping what it found for the game. */

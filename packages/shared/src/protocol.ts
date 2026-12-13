@@ -25,6 +25,9 @@ export type Strength = { limit: SearchLimit } | { level: number } | { fixed: tru
 /** A FEN is about 90 characters at most; anything far longer is not one. */
 export const MAX_FEN_LENGTH = 128;
 
+/** Moves in a side line, which keeps an `analyse` request well inside `MAX_MESSAGE_BYTES`. */
+export const MAX_LINE_PLIES = 100;
+
 /** Without a `fen`, the game starts from the standard position. */
 export type NewGameRequest = {
   humanColor: Color;
@@ -44,9 +47,10 @@ export type ClientMessage =
   | ({ type: 'new-game' } & NewGameRequest)
   /**
    * A live search of a finished game's position after `ply` moves, 0 to the game's length, which
-   * supersedes any running one. The server derives the position from its own moves.
+   * supersedes any running one. The server derives the position from its own moves. `line`: a
+   * side line, 1 to `MAX_LINE_PLIES` moves in UCI played from there, searched at its end instead.
    */
-  | { type: 'analyse'; ply: number }
+  | { type: 'analyse'; ply: number; line?: string[] }
   /** Ends the live search and frees its engine. */
   | { type: 'analyse-stop' };
 
@@ -175,6 +179,8 @@ export type SearchUpdate = { fen: string; info: SearchReport };
 /**
  * A line of the live search of a finished game's position after `ply` moves. `done` marks the
  * search's final line, which a position with no legal moves gets at once, with an empty `info`.
+ * For a side line `ply` is where it leaves the game and `fen` its end, which together tell it from
+ * the game's own position.
  */
 export type AnalysisUpdate = SearchUpdate & { ply: number; done?: true };
 
@@ -230,10 +236,7 @@ export function parseClientMessage(raw: string): ClientMessage | undefined {
   if (msg.type === 'takeback') return { type: 'takeback' };
   if (msg.type === 'resign') return { type: 'resign' };
   if (msg.type === 'hint') return { type: 'hint' };
-  if (msg.type === 'analyse')
-    return Number.isInteger(msg.ply) && (msg.ply as number) >= 0
-      ? { type: 'analyse', ply: msg.ply as number }
-      : undefined;
+  if (msg.type === 'analyse') return parseAnalyse(msg);
   if (msg.type === 'analyse-stop') return { type: 'analyse-stop' };
   if (msg.type !== 'new-game') return undefined;
   const strength = parseStrength(msg);
@@ -250,6 +253,17 @@ export function parseClientMessage(raw: string): ClientMessage | undefined {
   if (typeof msg.fen !== 'string' || msg.fen.length > MAX_FEN_LENGTH) return undefined;
   return { type: 'new-game', ...request, fen: msg.fen };
 }
+
+function parseAnalyse({ ply, line }: Record<string, unknown>): ClientMessage | undefined {
+  if (!Number.isInteger(ply) || (ply as number) < 0) return undefined;
+  const request = { type: 'analyse' as const, ply: ply as number };
+  if (line === undefined) return request;
+  if (!Array.isArray(line) || line.length < 1 || line.length > MAX_LINE_PLIES) return undefined;
+  return line.every(isUciLength) ? { ...request, line } : undefined;
+}
+
+const isUciLength = (move: unknown): move is string =>
+  typeof move === 'string' && (move.length === 4 || move.length === 5);
 
 const inRange = (n: unknown, range: { min: number; max: number }): n is number =>
   Number.isInteger(n) && (n as number) >= range.min && (n as number) <= range.max;

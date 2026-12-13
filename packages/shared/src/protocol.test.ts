@@ -3,6 +3,8 @@ import {
   appendTranscript,
   canHint,
   MAX_FEN_LENGTH,
+  MAX_LINE_PLIES,
+  MAX_MESSAGE_BYTES,
   parseClientMessage,
   TRANSCRIPT_LINES,
   type TranscriptLine,
@@ -109,6 +111,22 @@ describe('protocol', () => {
     for (const ply of [-1, 1.5, '2', null, undefined]) expect(analyse(ply)).toBeUndefined();
     const stop = JSON.stringify({ type: 'analyse-stop', ply: 3 });
     expect(parseClientMessage(stop)).toEqual({ type: 'analyse-stop' });
+  });
+
+  it('accepts a side line of up to the limit, leaving its moves to the server', () => {
+    const raw = (line: unknown) => JSON.stringify({ type: 'analyse', ply: 2, line });
+    const analyse = (line: unknown) => parseClientMessage(raw(line));
+    expect(analyse(['e2e4', 'a7a8q'])).toEqual({
+      type: 'analyse',
+      ply: 2,
+      line: ['e2e4', 'a7a8q'],
+    });
+    const longest = Array.from({ length: MAX_LINE_PLIES }, () => 'a7a8q');
+    expect(raw(longest).length).toBeLessThan(MAX_MESSAGE_BYTES);
+    expect(analyse(longest)).toMatchObject({ line: longest });
+    expect(analyse([...longest, 'a7a8q'])).toBeUndefined();
+    for (const line of [[], 'e2e4', null, { 0: 'e2e4' }, [42], ['e2e4', null], ['e2e'], ['a7a8qq']])
+      expect(analyse(line)).toBeUndefined();
   });
 
   it('allows a hint on the human turn: a first stage while any are left, a second for free', () => {
