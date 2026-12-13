@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { moveNumber, sanMoves, turn, type Score, type Verdict } from '@stratchess-ui/shared';
+import { keepInView } from './keepInView.ts';
 import { formatScore } from './notation.ts';
 import { QualityBadge } from './QualityBadge.tsx';
 import { listsVerdict } from './verdicts.ts';
@@ -14,20 +15,10 @@ type MoveListProps = {
   /**
    * GameReview: the index in `moves` of the move on the board, -1 at the start position, and every
    * move a button that selects it. Review shows every verdict, as its tally counts them all.
+   * `aside`: a side line is on the board, left from `current`, and the list steps back for it.
    */
-  review?: { current: number; onSelect: (ply: number) => void };
+  review?: { current: number; aside: boolean; onSelect: (ply: number) => void };
 };
-
-/**
- * Scrolls the list, never the page, until `item` is in view: Chessground keeps the board's bounds
- * until it sees a scroll event, so moving the page under it would misplace taps.
- */
-function keepInView(list: HTMLElement, item: HTMLElement) {
-  const box = list.getBoundingClientRect();
-  const { top, bottom } = item.getBoundingClientRect();
-  if (top < box.top) list.scrollTop -= box.top - top;
-  else if (bottom > box.bottom) list.scrollTop += bottom - box.bottom;
-}
 
 /**
  * The game's moves in SAN, a numbered row per white move and black's reply. A game from a FEN
@@ -42,6 +33,7 @@ export function MoveList({ startFen, moves, verdicts, scores, review }: MoveList
   const rows: [string | undefined, string | undefined][] = [];
   for (let i = 0; i < sans.length; i += 2) rows.push([sans[i], sans[i + 1]]);
   const current = review ? review.current + skipped : sans.length - 1;
+  const aside = review?.aside ?? false;
   const list = useRef<HTMLOListElement>(null);
   useEffect(() => {
     const item = list.current?.querySelector<HTMLElement>('[aria-current]');
@@ -71,7 +63,12 @@ export function MoveList({ startFen, moves, verdicts, scores, review }: MoveList
     );
   };
   return (
-    <ol ref={list} className="move-list" aria-label="Moves" data-testid="moves">
+    <ol
+      ref={list}
+      className={aside ? 'move-list aside' : 'move-list'}
+      aria-label="Moves"
+      data-testid="moves"
+    >
       {rows.map(([white, black], i) => (
         <li key={i}>
           <span className="number">{first + i}.</span>

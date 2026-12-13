@@ -1,14 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { START_FEN, type GameState } from '@stratchess-ui/shared';
+import { MAX_LINE_PLIES, START_FEN, type GameState } from '@stratchess-ui/shared';
 import {
   bestMoveInstead,
   boardAt,
+  canPlayOn,
   gamePositions,
+  lineEnding,
   liveBestMove,
   liveLine,
   moveScores,
+  playInReview,
   reviewEval,
+  sideLineBoard,
+  stepTo,
   verdictTally,
+  type Place,
 } from './review.ts';
 
 const AFTER_E4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
@@ -37,6 +43,104 @@ describe('boardAt', () => {
   it("shows the last step, and the server's position where the replay fell short", () => {
     expect(boardAt(game, positions, 2)).toEqual({ fen: AFTER_E4_E5, lastMove: 'e7e5' });
     expect(boardAt(game, [START_FEN], 1)).toEqual({ fen: AFTER_E4_E5, lastMove: 'e7e5' });
+  });
+});
+
+describe('playInReview', () => {
+  const game = ['e2e4', 'e7e5'];
+
+  it("steps along the game on the game's own next move", () => {
+    expect(playInReview(game, { step: 0 }, START_FEN, 'e2e4')).toEqual({ step: 1 });
+  });
+
+  it('opens a side line on any other move, also after the last', () => {
+    expect(playInReview(game, { step: 1 }, AFTER_E4, 'c7c5')).toEqual({
+      step: 1,
+      line: { ply: 1, moves: ['c7c5'], at: 1 },
+    });
+    expect(playInReview(game, { step: 2 }, AFTER_E4_E5, 'g1f3')).toEqual({
+      step: 2,
+      line: { ply: 2, moves: ['g1f3'], at: 1 },
+    });
+  });
+
+  // 1. e4 e5 left at the start by 1. d4 d5 2. c4, with 1. d4 on the board.
+  const AFTER_D4 = 'rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1';
+  const inLine: Place = { step: 2, line: { ply: 0, moves: ['d2d4', 'd7d5', 'c2c4'], at: 1 } };
+
+  it("steps forward on the side line's next move and keeps the rest", () => {
+    expect(playInReview(game, inLine, AFTER_D4, 'd7d5')).toEqual({
+      step: 2,
+      line: { ply: 0, moves: ['d2d4', 'd7d5', 'c2c4'], at: 2 },
+    });
+  });
+
+  it('replaces the rest of the side line on any other move', () => {
+    expect(playInReview(game, inLine, AFTER_D4, 'g8f6')).toEqual({
+      step: 2,
+      line: { ply: 0, moves: ['d2d4', 'g8f6'], at: 2 },
+    });
+  });
+
+  it('keeps castling as the king moving two squares, however the board gave it', () => {
+    const fen = '4k3/8/8/8/8/8/8/4K2R w K - 0 1';
+    expect(playInReview([], { step: 0 }, fen, 'e1h1').line?.moves).toEqual(['e1g1']);
+    expect(playInReview(['e1g1'], { step: 0 }, fen, 'e1h1')).toEqual({ step: 1 });
+  });
+
+  it('stays put on an illegal move', () => {
+    expect(playInReview(game, inLine, AFTER_D4, 'd7d4')).toBe(inLine);
+  });
+});
+
+describe('stepTo', () => {
+  const place: Place = { step: 5, line: { ply: 4, moves: ['a2a3', 'a7a6', 'b2b3'], at: 1 } };
+
+  it('steps along the game', () => {
+    expect(stepTo({ step: 5 }, 3)).toEqual({ step: 3 });
+  });
+
+  it('steps within a side line and keeps its moves', () => {
+    expect(stepTo(place, 3)).toEqual({ step: 5, line: { ...place.line, at: 3 } });
+  });
+
+  it('goes to where the side line left the game from before its first move', () => {
+    expect(stepTo(place, 0)).toEqual({ step: 4 });
+  });
+});
+
+describe('canPlayOn', () => {
+  it('stops at the longest side line the server takes', () => {
+    const moves = Array.from({ length: MAX_LINE_PLIES }, () => 'a2a3');
+    expect(canPlayOn({ step: 500 })).toBe(true);
+    expect(canPlayOn({ step: 0, line: { ply: 0, moves, at: MAX_LINE_PLIES } })).toBe(false);
+    expect(canPlayOn({ step: 0, line: { ply: 0, moves, at: MAX_LINE_PLIES - 1 } })).toBe(true);
+  });
+});
+
+describe('sideLineBoard', () => {
+  it('shows the moves on the board from where the line left the game', () => {
+    const line = { ply: 1, moves: ['e7e5', 'g1f3'], at: 1 };
+    expect(sideLineBoard([START_FEN, AFTER_E4], line)).toEqual({
+      fen: AFTER_E4_E5,
+      lastMove: 'e7e5',
+    });
+  });
+});
+
+describe('lineEnding', () => {
+  it('names the side that mated, and a stalemate', () => {
+    expect(lineEnding('1R4k1/5ppp/8/8/8/8/r4PPP/6K1 b - - 1 1')).toEqual({
+      termination: 'checkmate',
+      winner: 'white',
+    });
+    expect(lineEnding('k7/2Q5/1K6/8/8/8/8/8 b - - 0 1')).toEqual({ termination: 'stalemate' });
+  });
+
+  it('lets a draw with moves left be played on', () => {
+    expect(lineEnding('k7/8/8/8/8/8/8/K7 w - - 0 1')).toBeUndefined();
+    expect(lineEnding('k7/8/8/8/8/8/8/KR6 w - - 100 90')).toBeUndefined();
+    expect(lineEnding(START_FEN)).toBeUndefined();
   });
 });
 

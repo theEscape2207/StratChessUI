@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react';
 
 type StepButtonsProps = {
-  /** The number of moves on the board: 0 is the start position. */
+  /** The number of moves on the board, the game's or a side line's: 0 is where it starts. */
   step: number;
-  /** The game's number of moves, its final position. */
+  /** How many moves it has. */
   last: number;
   onStep: (step: number) => void;
 };

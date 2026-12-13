@@ -14,6 +14,7 @@ same design system. Piece images live in the design system and are hidden here.
 | [GameScreen](GameScreen/README.md)           | Play screen at 960px and wider         |
 | [GameScreenPhone](GameScreenPhone/README.md) | Play screen below 960px                |
 | [GameReview](GameReview/README.md)           | Stepping through a finished game       |
+| [SideLine](SideLine/README.md)               | Moves tried off the game in review     |
 | [Board](Board/README.md)                     | The board, its badge and arrows        |
 | [MoveList](MoveList/README.md)               | The game's moves, selectable in review |
 | [SearchInfo](SearchInfo/README.md)           | Engine search line, top of the sidebar |
@@ -33,3 +34,4 @@ The design's game lifecycle: each stage shows only its own actions.
 | 2. Playing     | GameScreen / GameScreenPhone  | Resign · Undo · Hint                     |
 | 3. Game over   | GameOverDialog over the board | New game (primary) · Review game         |
 | 4. Review      | GameReview                    | first / previous / next / last; New game |
+| 4a. Side line  | GameReview                    | the same, within the line; Back to game  |

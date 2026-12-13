@@ -17,6 +17,7 @@ const GAME_SPECS = [
   'level.spec.ts',
   'more.spec.ts',
   'review.spec.ts',
+  'side-line.spec.ts',
   'status.spec.ts',
   'strips.spec.ts',
   'takeback.spec.ts',

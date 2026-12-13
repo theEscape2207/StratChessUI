@@ -9,6 +9,7 @@ import {
   gamePgn,
   materialBalance,
   START_FEN,
+  turn,
   type AnalysisUpdate,
   type EngineChoice,
   type GameState,
@@ -38,16 +39,24 @@ import { PlayerStrip } from './PlayerStrip.tsx';
 import {
   bestMoveInstead,
   boardAt,
+  canPlayOn,
   gamePositions,
+  lineEnding,
   liveBestMove,
   liveLine,
   moveScores,
+  playInReview,
   reviewEval,
+  shownMoves,
+  sideLineBoard,
+  stepTo,
   verdictTally,
+  type Place,
 } from './review.ts';
 import { BoardBadge } from './QualityBadge.tsx';
 import { ResignButton, ResignPrompt } from './Resign.tsx';
 import { SearchInfo } from './SearchInfo.tsx';
+import { SideLinePanel } from './SideLinePanel.tsx';
 import { StepButtons } from './StepButtons.tsx';
 import { materialLead, strengthLabel, stripChip } from './strip.ts';
 import { Transcript } from './Transcript.tsx';
@@ -196,8 +205,8 @@ function Game({ token, onUnpaired }: { token: string; onUnpaired: () => void }) 
   // From the tap until the server answers, as a hint can take a search to find.
   const [hintSent, setHintSent] = useState(false);
   const [resignAsked, setResignAsked] = useState(false);
-  // GameReview's moves on the board, for the finished game it was chosen in; the last by default.
-  const [review, setReview] = useState<{ gameKey: string; step: number }>();
+  // Where GameReview is, in the finished game it was chosen in; the game's last move by default.
+  const [review, setReview] = useState<{ gameKey: string; place: Place }>();
   const [moreOpen, setMoreOpen] = useStoredFlag(MORE_OPEN_KEY);
   const [searchLine, setSearchLine] = useStoredFlag(SEARCH_LINE_KEY);
   const [analyseOn, setAnalyseOn] = useStoredFlag(REVIEW_ANALYSIS_KEY);
@@ -296,45 +305,63 @@ function Game({ token, onUnpaired }: { token: string; onUnpaired: () => void }) 
   const positions = useMemo(() => game && gamePositions(game.startFen, game.moves), [game]);
   const gameKey = game && `${game.startFen} ${game.moves.join(' ')}`;
   const last = game?.moves.length ?? 0;
-  const step = over && review && review.gameKey === gameKey ? review.step : last;
-  const setStep = (next: number) => {
-    if (gameKey) setReview({ gameKey, step: next });
+  const place: Place = over && review && review.gameKey === gameKey ? review.place : { step: last };
+  const { step, line } = place;
+  const setPlace = (next: Place) => {
+    if (gameKey) setReview({ gameKey, place: next });
   };
-  const { fen, lastMove } =
-    game && positions ? boardAt(game, positions, step) : { fen: START_FEN, lastMove: undefined };
+  const { fen, lastMove } = useMemo(() => {
+    if (!game || !positions) return { fen: START_FEN, lastMove: undefined };
+    return line ? sideLineBoard(positions, line) : boardAt(game, positions, step);
+  }, [game, positions, step, line]);
+  const ending = line && lineEnding(fen);
   // Replays the game, so once per game state or step rather than on each search line.
-  const strips = useMemo(
-    () => playerStrips(game && { ...game, moves: game.moves.slice(0, step), fen }),
-    [game, step, fen],
-  );
+  const strips = useMemo(() => {
+    if (!game) return playerStrips(undefined);
+    const moves = line
+      ? [...game.moves.slice(0, line.ply), ...shownMoves(line)]
+      : game.moves.slice(0, step);
+    return playerStrips({ ...game, moves, fen });
+  }, [game, step, line, fen]);
+  // What the game stored is about its own moves, so a side line shows none of it.
+  const inGame = game && !line ? game : undefined;
   const feedback = useMemo(
-    () => game && (over ? shownFeedback(game, step - 1) : shownFeedback(game)),
-    [game, over, step],
+    () => inGame && (over ? shownFeedback(inGame, step - 1) : shownFeedback(inGame)),
+    [inGame, over, step],
   );
-  const verdict = game && (over ? plyVerdict(game, step - 1) : boardVerdict(game));
+  const verdict = inGame && (over ? plyVerdict(inGame, step - 1) : boardVerdict(inGame));
   const judged = useMemo(
     () => (game && over ? { scores: moveScores(game), tally: verdictTally(game) } : undefined),
     [game, over],
   );
   // Not behind the game-over dialog, whose New game would wait for the engine to quit.
   const analysing = over && analyseOn && analysisHost && !gameOverOpen;
-  const live = analysing ? liveLine(liveSearch, step, fen) : undefined;
+  const ply = line?.ply ?? step;
+  const live = analysing ? liveLine(liveSearch, ply, fen) : undefined;
   // The live arrow is the best move from the position shown, the stored one the best instead of
   // the move that led to it.
   const bestMove = live
     ? liveBestMove(live)
-    : over && game && positions
-      ? bestMoveInstead(game, positions, step - 1)
+    : over && inGame && positions
+      ? bestMoveInstead(inGame, positions, step - 1)
       : undefined;
+  const storedEval = over && inGame ? reviewEval(inGame, step - 1) : undefined;
+  const reviewScore = ending?.termination === 'stalemate' ? { cp: 0 } : live?.info.score;
   const status = statusLine(link, game, gameOverOpen);
+  // In play the human's side on their turn; in review whichever side is to move.
+  const myTurn = link === 'connected' && game?.phase === 'human' && !undoSent;
+  const reviewable = over && !gameOverOpen && canPlayOn(place);
+  const movable = reviewable ? turn(fen) : myTurn ? humanColor : undefined;
 
-  const requestAnalysis = useEffectEvent((ply: number) => {
-    if (link === 'connected') send({ type: 'analyse', ply });
+  const tried = line && shownMoves(line).join(' ');
+  const requestAnalysis = useEffectEvent(() => {
+    if (link !== 'connected') return;
+    send({ type: 'analyse', ply, ...(line && { line: [...shownMoves(line)] }) });
   });
   // Again on each hello, once the server has said whether it still has the game.
   useEffect(() => {
-    if (analysing) requestAnalysis(step);
-  }, [analysing, step, hellos]);
+    if (analysing) requestAnalysis();
+  }, [analysing, ply, tried, hellos]);
   const toggleAnalysis = (on: boolean) => {
     setAnalyseOn(on);
     if (!on && link === 'connected') send({ type: 'analyse-stop' });
@@ -343,11 +370,8 @@ function Game({ token, onUnpaired }: { token: string; onUnpaired: () => void }) 
   return (
     <main className="game">
       <EvalBar
-        score={
-          over && game
-            ? (live?.info.score ?? reviewEval(game, step - 1))
-            : (game?.eval ?? evalScore)
-        }
+        score={over ? (reviewScore ?? storedEval) : (game?.eval ?? evalScore)}
+        mated={ending?.termination === 'checkmate' ? ending.winner : undefined}
         orientation={humanColor}
       />
       <div className="play">
@@ -357,13 +381,15 @@ function Game({ token, onUnpaired }: { token: string; onUnpaired: () => void }) 
           lastMove={lastMove}
           revision={revision}
           orientation={humanColor}
-          movable={
-            link === 'connected' && game?.phase === 'human' && !undoSent ? humanColor : undefined
-          }
+          movable={movable}
           hint={playing ? game.hint : undefined}
           bestMove={bestMove}
-          onMove={(uci) => send({ type: 'move', uci })}
+          onMove={(uci) => {
+            if (over) setPlace(playInReview(game.moves, place, fen, uci));
+            else send({ type: 'move', uci });
+          }}
         >
+          {line && <div className="side-line-frame" />}
           {verdict && <BoardBadge {...verdict} orientation={humanColor} />}
           {gameOverOpen && game?.phase === 'over' && (
             <GameOverDialog
@@ -405,6 +431,16 @@ function Game({ token, onUnpaired }: { token: string; onUnpaired: () => void }) 
       </div>
       <aside className="sidebar" aria-label="Game">
         <h2 className="sidebar-title">{sidebarTitle(game)}</h2>
+        {line && positions && (
+          <SideLinePanel
+            fen={positions[line.ply]!}
+            line={line}
+            ending={ending}
+            analyseOff={analysisHost && !analyseOn}
+            onStep={(at) => setPlace(stepTo(place, at))}
+            onBack={() => setPlace({ step })}
+          />
+        )}
         {playing && search && searchLine && <SearchInfo fen={search.fen} info={search.info} />}
         {live?.info.score && <SearchInfo fen={live.fen} info={live.info} />}
         {feedback && <MoveFeedback feedback={feedback} />}
@@ -413,11 +449,23 @@ function Game({ token, onUnpaired }: { token: string; onUnpaired: () => void }) 
           moves={game?.moves ?? []}
           verdicts={game?.verdicts}
           scores={judged?.scores}
-          review={over ? { current: step - 1, onSelect: (ply) => setStep(ply + 1) } : undefined}
+          review={
+            over
+              ? {
+                  current: ply - 1,
+                  aside: line !== undefined,
+                  onSelect: (index) => setPlace({ step: index + 1 }),
+                }
+              : undefined
+          }
         />
         {over && (
           <div className="toolbar">
-            <StepButtons step={step} last={last} onStep={setStep} />
+            <StepButtons
+              step={line?.at ?? step}
+              last={line?.moves.length ?? last}
+              onStep={(target) => setPlace(stepTo(place, target))}
+            />
             {analysisHost && <AnalyseButton on={analyseOn} onToggle={toggleAnalysis} />}
             <span className="toolbar-gap" />
             <CopyTools fen={fen} pgn={pgn} />

@@ -1,0 +1,42 @@
+<!-- @dsCard group="Analysis" height=330 subtitle="A side line in GameReview with later moves ahead, and one that ended in mate" -->
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="../../../packages/client/src/tokens.css"><style>img[src^="/_blob/"] { visibility: hidden; }</style><style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; background: var(--bg); color: var(--ink); font-family: var(--font-sans); display: grid; gap: var(--space-5); }
+  .card { width: 300px; background: var(--panel); border-radius: var(--radius-md); overflow: hidden; }
+  .line { padding: var(--space-3) var(--space-4); box-shadow: inset 4px 0 0 var(--side-line); }
+  .head { display: flex; gap: var(--space-3); align-items: center; justify-content: space-between; }
+  .title { font: 800 17px/24px var(--font-sans); }
+  .sub { font: 600 12px/16px var(--font-sans); color: var(--muted); }
+  button { border: none; color: inherit; cursor: pointer; }
+  .back { display: flex; gap: 6px; align-items: center; min-height: 44px; padding: 0 var(--space-4); border-radius: var(--radius-md); font: 700 15px/20px var(--font-sans); white-space: nowrap; background: var(--panel-raised); box-shadow: var(--shadow-button-secondary); }
+  .back svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .moves { display: flex; flex-wrap: wrap; gap: 0 var(--space-2); margin: var(--space-2) 0 0; font: 700 14px/20px var(--font-sans); }
+  .moves span { display: inline-flex; align-items: center; }
+  .moves i { font-style: normal; color: var(--muted); }
+  .moves button { min-height: 32px; padding: 0 6px; border-radius: var(--radius-sm); font: inherit; background: none; }
+  .moves .on { background: var(--panel-raised); }
+  .moves .ahead { font-weight: 400; color: var(--muted); }
+  .end { margin: 0; padding: var(--space-4) var(--space-5); border-top: 1px solid var(--hairline); font: 800 17px/24px var(--font-sans); }
+</style></head>
+<body>
+  <div class="card">
+    <div class="line">
+      <div class="head">
+        <div><div class="title">Trying moves</div><div class="sub">Game unchanged</div></div>
+        <button class="back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l-5 5 5 5M4 11h10a5 5 0 0 1 0 10h-2"/></svg>Back to game</button>
+      </div>
+      <p class="moves"><span><i>2…</i><button>Qxd5</button></span><span><i>3.</i><button class="on">Nc3</button></span><span><button class="ahead">Qa5</button></span><span><i>4.</i><button class="ahead">d4</button></span></p>
+    </div>
+  </div>
+  <div class="card">
+    <div class="line">
+      <div class="head">
+        <div><div class="title">Trying moves</div><div class="sub">Analyse is off</div></div>
+        <button class="back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l-5 5 5 5M4 11h10a5 5 0 0 1 0 10h-2"/></svg>Back to game</button>
+      </div>
+      <p class="moves"><span><i>1.</i><button class="on">Rb8#</button></span></p>
+    </div>
+    <p class="end">Checkmate in this line</p>
+  </div>
+</body></html>

@@ -11,7 +11,6 @@ import {
   scriptedServer,
   START,
   submitNewGame,
-  tapSquare,
 } from './helpers.ts';
 
 const AFTER_H3 = '6k1/5ppp/8/8/8/7P/r4PP1/1R4K1 b - - 0 1';
@@ -32,10 +31,7 @@ const sidebar = (page: Page) => page.getByRole('complementary', { name: 'Game' }
 const tallyRow = (scope: Locator, word: string) =>
   scope.getByTestId('tally').getByRole('listitem').filter({ hasText: word });
 
-test('steps back to a blunder, with its badge and feedback on a locked board', async ({
-  page,
-  hasTouch,
-}) => {
+test('steps back to a blunder, with its badge and feedback', async ({ page, hasTouch }) => {
   await openSettled(page);
   await newGameFromFen(page, MATE_IN_ONE, true);
   await playAndAwaitReply(page, 'h2h3', hasTouch);
@@ -76,7 +72,6 @@ test('steps back to a blunder, with its badge and feedback on a locked board', a
   await expectFen(page, final!);
   await expect(feedback(page)).toHaveCount(0);
 
-  // The start position, where white could mate: the board must not let the rook move.
   await step(page, 'First move').click();
   await expectFen(page, MATE_IN_ONE);
   await expect(boardBadge(page)).toHaveCount(0);
@@ -85,13 +80,6 @@ test('steps back to a blunder, with its badge and feedback on a locked board', a
   await step(page, 'Last move').click();
   await expectFen(page, final!);
   await expect(board(page)).not.toHaveAttribute('data-best-move');
-  await step(page, 'First move').click();
-  await tapSquare(page, 'b1', hasTouch);
-  // Chessground draws a selection on its next frame, and keeps spare squares hidden.
-  await page.evaluate(
-    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
-  );
-  await expect(page.locator('cg-board square.move-dest').filter({ visible: true })).toHaveCount(0);
 
   // A game already over when the page loads opens in review, on the last move.
   await page.reload();

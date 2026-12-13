@@ -264,6 +264,16 @@ main {
   padding: var(--space-4);
 }
 
+/* Round a board that shows a side line. Over it on a phone, where the board spans the page; it takes
+   no room, so the board stays where Chessground last measured it. */
+.side-line-frame {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-badge);
+  box-shadow: inset 0 0 0 3px var(--side-line);
+  pointer-events: none;
+}
+
 .status {
   margin: var(--space-4) 0 0;
   font: var(--text-status);
@@ -276,6 +286,94 @@ main {
 
 .result {
   font: var(--text-result);
+}
+
+/* GameReview's side line, tied to the frame by its edge. */
+.side-line {
+  padding: var(--space-3) var(--space-4);
+  box-shadow: inset 4px 0 0 var(--side-line);
+}
+
+.side-line-head {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.side-line-head h3 {
+  margin: 0;
+  font: var(--text-feedback);
+}
+
+.side-line-head p {
+  margin: 0;
+  font: var(--text-caption);
+  color: var(--muted);
+}
+
+.side-line-back {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 var(--space-4);
+  white-space: nowrap;
+}
+
+.side-line-back svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* At most four rows, scrolling, so that a long line leaves the step buttons on a phone's screen. */
+.side-line-moves {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
+  max-height: 8rem;
+  margin: var(--space-2) 0 0;
+  overflow-y: auto;
+  font: var(--text-move);
+}
+
+.side-line-moves > span {
+  display: inline-flex;
+  align-items: center;
+}
+
+.side-line-moves .number {
+  color: var(--muted);
+}
+
+.side-line-moves button {
+  min-height: 32px;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  font: inherit;
+  color: inherit;
+  background: none;
+  box-shadow: none;
+}
+
+.side-line-moves button[aria-current] {
+  background: var(--panel-raised);
+}
+
+.side-line-moves button.ahead {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.side-line-end {
+  margin: 0;
+  padding: var(--space-4) var(--space-5);
+  font: var(--text-feedback);
 }
 
 .search {
@@ -585,7 +683,9 @@ main.game {
   font: var(--text-move);
 }
 
-.move-list:empty {
+/* A phone gives its room to the side line, to keep the step buttons on the screen. */
+.move-list:empty,
+.move-list.aside {
   display: none;
 }
 
@@ -887,8 +987,17 @@ button.stack svg {
     padding: var(--space-2) 0;
   }
 
-  .move-list:empty {
+  .move-list:empty,
+  .move-list.aside {
     display: block;
+  }
+
+  .move-list.aside {
+    opacity: 0.5;
+  }
+
+  .side-line-frame {
+    box-shadow: 0 0 0 4px var(--side-line);
   }
 
   .move-list li {

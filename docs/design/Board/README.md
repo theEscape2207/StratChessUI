@@ -21,6 +21,9 @@ style, ranks top-left and files bottom-right, coloured with the opposite square 
   the human's latest move, until their next one; in GameReview, for the selected move when it is
   the human's. It hides once that square no longer holds a piece
   of theirs, so it never sits on the piece that captured there.
+- Side line: in GameReview, a `side-line` frame while the board shows moves tried off the game: 4px
+  outside the board, or 3px over its edge below 960px, where the board spans the page. The board
+  itself must not move.
 - Arrows: the hint in Chessground's `green` brush; in GameReview, the best move instead of a human
   move in its `blue` brush, on the position after the move played.
 

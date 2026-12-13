@@ -50,8 +50,8 @@ export function Board({
   const api = useRef<Api | undefined>(undefined);
   const [promotion, setPromotion] = useState<Promotion>();
   const [redraw, setRedraw] = useState(0);
-  // Keyed by position, so a picker left open is gone once the server moves the game on.
-  const choosing = promotion?.fen === fen ? promotion : undefined;
+  // A picker left open goes with its position, for good: stepping in review can bring that back.
+  if (promotion && promotion.fen !== fen) setPromotion(undefined);
 
   const handleMove = useEffectEvent((orig: Key, dest: Key) => {
     const piece = api.current?.state.pieces.get(dest);
@@ -108,7 +108,7 @@ export function Board({
         data-hint={hint && `${hint.from}${hint.to ?? ''}`}
         data-best-move={bestMove}
       />
-      {choosing && (
+      {promotion && (
         // Pieces are drawn by Chessground's stylesheet, which applies inside a cg-wrap.
         <div className="promotion cg-wrap" onClick={cancel}>
           {Object.entries(PROMOTION_ROLES).map(([role, letter]) => (
@@ -119,7 +119,7 @@ export function Board({
               onClick={(event) => {
                 event.stopPropagation();
                 setPromotion(undefined);
-                onMove(`${choosing.uci}${letter}`);
+                onMove(`${promotion.uci}${letter}`);
               }}
             >
               <piece className={`${role} ${turn(fen)}`} />
